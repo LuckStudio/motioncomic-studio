@@ -384,3 +384,11 @@ Pendiente conocido: las capas de un PSD en modo Página entran aplanadas, el efe
 - **Probado solo contra un servidor falso** que imita la forma de las respuestas de Freesound (clave buena y mala, 429, sin resultados, sin cabeceras CORS, descarga de las muestras): flujo completo con ratón real. **No se ha probado contra freesound.org**, porque la red de este entorno no llega a él.
 - Sin verificar: que la API de Freesound permita llamadas desde el navegador (CORS) y descargar las muestras desde otro origen; que los nombres de los campos y de la página de credenciales sean los de ahora. Si falla, el programa lo explica («puede que tu navegador o tu red bloqueen la conexión directa») y queda la opción de descargar a mano e importar el pack.
 - Cierre de los bloques I y J.
+
+## Parallax automático al subir varias ilustraciones (versión 0.31)
+
+- Nuevo ajuste del proyecto `autoPx` (Proyecto → «Parallax automático al subir varias ilustraciones»), activado por defecto, también en los proyectos que ya existen.
+- **Activado:** varias imágenes subidas juntas se reparten solas en profundidad (la primera al fondo, la última al frente) en vez de quedar todas a z 0.5. En la línea de tiempo por pistas se agrupan directamente en **una capa agrupada** con esas capas; en la línea clásica, las capas nuevas se reparten entre el fondo y el frente (si el plano ya tenía capas, quedan por delante de ellas).
+- **Desactivado:** como antes: en pistas, clips sueltos; en clásica, capas a la misma profundidad, que se ordenan a mano.
+- Probado con Playwright (subida real de 3 imágenes por el selector de archivos) en línea por pistas y clásica, con el ajuste activado y desactivado. No cambia nada si se sube una sola imagen.
+- Límite: el orden de profundidad sale del nombre de archivo (orden natural); no se detecta qué es fondo o personaje por el contenido de la imagen.

@@ -123,7 +123,7 @@
       if (auds.length) await importAudio(auds, 'auto');
       const vids = list.filter((f) => MC.video.isFile(f));
       list = list.filter((f) => /^image\/(png|jpeg|webp)$/.test(f.type) || /\.(png|jpe?g|webp)$/i.test(f.name));
-      if (S.project.tl === 'free' && !S.xs) { const all = vids.concat(list.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))); if (all.length) await addOverlays(all, curVt()); return; }
+      if (S.project.tl === 'free' && !S.xs) { const all = vids.concat(list.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))); if (all.length) { if (all.length > 1 && autoPx()) await addGrouped(all, curVt()); else await addOverlays(all, curVt()); } return; }
       if (vids.length) { if (S.project.mode === 'free') await importVideoLayers(vids, mode === 'shots'); else await addOverlays(vids, 0); }
       if (!list.length) return;
       list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
@@ -141,12 +141,15 @@
           }
           commit(); selectShot(first, true); checkMemory();
         } else {
-          const sh = shot(), empty = sh.layers.length === 0;
+          const sh = shot(), empty = sh.layers.length === 0, before = sh.layers.length, auto = autoPx() && list.length > 1;
           for (let i = 0; i < list.length; i++) {
             const a = await MC.assets.add(list[i], list[i].name);
             sh.layers.push(MC.newLayer(a, empty && i === 0 ? { z: 0.1, role: 'fondo' } : { z: 0.5, role: '' }));
           }
+          /* parallax automático: las nuevas se reparten en profundidad (en un plano vacío, de fondo a frente; si ya había capas, por delante de ellas) */
+          if (auto) { const top = before ? Math.max(...sh.layers.slice(0, before).map((l) => l.z)) : 0, lo = before ? Math.min(0.9, top + 0.05) : 0.1; sh.layers.slice(before).forEach((l, i, a2) => { l.z = a2.length === 1 ? lo : r2(lo + ((0.9 - lo) * i) / (a2.length - 1)); }); }
           S.li = sh.layers.length - 1; commit(); checkMemory();
+          if (auto) MC.toast(t(list.length + ' capas con profundidad automática: la primera al fondo y la última al frente.', list.length + ' layers with automatic depth: the first at the back and the last in front.'));
         }
       } catch (e) { MC.toast(t('No se pudo leer esa imagen.', 'Could not read that image.')); }
     }
@@ -1064,6 +1067,8 @@
       const st = { ratio: p.ratio, res: p.res, zoom: p.zoomPlan || 1.5 };
       const projNodes = [
         MC.formatPicker(st, () => { p.ratio = st.ratio; p.res = st.res; p.zoomPlan = st.zoom; fit(); commit(); }),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: autoPx(), onChange: (e) => { p.autoPx = e.target.checked; commit(); } }),
+          h('span', null, t('Parallax automático al subir varias ilustraciones', 'Automatic parallax when uploading several illustrations'), h('small', null, t('Activado: las imágenes que subes juntas se reparten solas en profundidad (la primera al fondo) y, en la línea por pistas, se agrupan en una capa agrupada. Desactivado: se añaden sueltas, todas a la misma profundidad, y las ordenas tú.', 'On: images uploaded together are spread in depth automatically (the first at the back) and, in the by-tracks timeline, grouped into a grouped layer. Off: they are added loose, all at the same depth, and you order them yourself.')))),
         h('div', { class: 'field' }, h('span', { class: 'cap' }, t('Intensidad del parallax', 'Parallax intensity')),
           MC.ui.seg([{ v: 'subtle', l: t('Sutil', 'Subtle') }, { v: 'normal', l: 'Normal' }, { v: 'wild', l: t('Exagerado', 'Exaggerated') }], p.parallax, (v) => { p.parallax = v; commit(); })),
         h('div', { class: 'field' }, h('span', { class: 'cap' }, t('Curva de profundidad', 'Depth curve')),
@@ -1811,6 +1816,25 @@
       const p = S.project; let last = null, t0 = at;
       for (const id of ids) { const a = await MC.assets.load(id); if (!a) continue; const x = MC.newShot(a.name.replace(/\.[a-z0-9]+$/i, '')); const L = MC.newLayer(a, { z: 0.5, role: '' }); L.z = 0.5; if (a.video) { L.vloop = true; x.duration = clamp(Math.round(a.dur * 10) / 10, 1, 30); } else x.duration = 4; x.layers.push(L); MC.applyPreset(x.camera, 'none', 1); x.start = r2(t0); x.xtrack = p.tl === 'free' ? clamp(track, 0, p.otracks.length - 1) : clamp(track, 0, p.xtracks.length - 1); x.fx = []; delete x.transition; p.xshots.push(x); last = x; t0 += x.duration; }
       if (last) { commit(); selectXs(last.id, true); MC.toast(p.tl === 'free' ? t('Capa agrupada creada. Despliégala con la flecha ▸ para ver sus capas.', 'Grouped layer created. Unfold it with the ▸ arrow to see its layers.') : t('Plano superpuesto creado: se ve a la vez que el principal.', 'Overlapping shot created: it shows at the same time as the main one.')); }
+    }
+    /* parallax automático: al subir varias ilustraciones juntas se reparten solas en profundidad (la primera, al fondo) */
+    const autoPx = () => S.project.autoPx !== false;
+    const stackZ = (i, n) => (n <= 1 ? 0.5 : r2(0.1 + (0.8 * i) / (n - 1)));
+    async function addGrouped(files, track) {
+      const p = S.project, x = MC.newShot(t('Capa agrupada', 'Grouped layer')); let dur = 4, n = 0;
+      try {
+        for (const f of files) {
+          const isV = MC.video.isFile(f); if (isV) MC.toast(t('Leyendo el vídeo…', 'Reading the video…'));
+          const a = isV ? await MC.video.add(f, f.name) : await MC.assets.add(f, f.name);
+          const L = MC.newLayer(a, { z: 0.5, role: n === 0 ? 'fondo' : '' }); L.name = a.name.replace(/\.[a-z0-9]+$/i, ''); if (isV) { L.vloop = true; dur = Math.max(dur, clamp(Math.round(a.dur * 10) / 10, 1, 30)); }
+          x.layers.push(L); n++;
+        }
+      } catch (e) { MC.toast(t('No se pudo leer ese archivo. Para vídeo prueba con MP4 (H.264) o WebM.', 'Could not read that file. For video try MP4 (H.264) or WebM.')); }
+      if (!n) return;
+      x.layers.forEach((L, i) => { L.z = stackZ(i, n); });
+      Object.assign(x, { start: r2(S.time), duration: dur, xtrack: clamp(track, 0, p.otracks.length - 1), fx: [] }); delete x.transition; MC.applyPreset(x.camera, 'none', 1);
+      p.xshots.push(x); S.expand[x.id] = true; commit(); selectXs(x.id, true); checkMemory();
+      MC.toast(t(n + ' imágenes agrupadas con profundidad automática (la primera al fondo). Reordénalas en Capas.', n + ' images grouped with automatic depth (the first one at the back). Reorder them in Layers.'));
     }
     function resourcesPanel() {
       const p = S.project, ids = [...new Set(p.shots.flatMap((sh) => sh.layers.map((l) => l.assetId)))], aud = [...new Set(p.clips.map((c) => c.assetId))];
