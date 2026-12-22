@@ -55,7 +55,7 @@
       MC.put(MC.clear(el.status), h('i'), !MC.db.persistent ? t('Sin guardado local', 'Not saved locally') : saved ? t('Guardado en este equipo · ', 'Saved on this device · ') + MC.fmtClock(S.savedAt) : t('Guardando…', 'Saving…'));
     }
     /* línea de tiempo libre: pista V elegida (donde se añade lo nuevo); por defecto la más alta */
-    const curVt = () => { const n = S.project.otracks.length; return S.vt == null ? n - 1 : Math.max(0, Math.min(n - 1, S.vt)); };
+    const curVt = () => { const n = S.project.otracks.length; if (S.vt == null) { const q = S.ov && (S.project.overlays || []).find((x) => x.id === S.ov); return q ? clamp(q.track, 0, n - 1) : 0; } return Math.max(0, Math.min(n - 1, S.vt)); };
     function touch() { S.dirty = true; S.dirtySinceVer = true; scheduleSave(); }
     function commit() {
       S.project.shots.concat(S.project.xshots || []).forEach((sh) => { const pa = sh.camera.path; if (pa && pa.custom) sh.duration = Math.max(0.5, Math.round(MC.pathDuration(pa) * 10) / 10); });
@@ -123,7 +123,7 @@
       if (auds.length) await importAudio(auds, 'auto');
       const vids = list.filter((f) => MC.video.isFile(f));
       list = list.filter((f) => /^image\/(png|jpeg|webp)$/.test(f.type) || /\.(png|jpe?g|webp)$/i.test(f.name));
-      if (S.project.tl === 'free' && !S.xs) { const all = vids.concat(list.slice().sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))); if (all.length) { if (all.length > 1 && autoPx()) await addGrouped(all, curVt()); else await addOverlays(all, curVt()); } return; }
+      if (S.project.tl === 'free' && !S.xs) { if (vids.length || list.length) await addClips(vids.concat(list)); return; }
       if (vids.length) { if (S.project.mode === 'free') await importVideoLayers(vids, mode === 'shots'); else await addOverlays(vids, 0); }
       if (!list.length) return;
       list.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
@@ -141,15 +141,18 @@
           }
           commit(); selectShot(first, true); checkMemory();
         } else {
-          const sh = shot(), empty = sh.layers.length === 0, before = sh.layers.length, auto = autoPx() && list.length > 1;
-          for (let i = 0; i < list.length; i++) {
-            const a = await MC.assets.add(list[i], list[i].name);
-            sh.layers.push(MC.newLayer(a, empty && i === 0 ? { z: 0.1, role: 'fondo' } : { z: 0.5, role: '' }));
+          const sh = shot(), before = sh.layers.length, auto = autoPx() && list.length > 1; let as = [];
+          for (const f of list) as.push(await MC.assets.add(f, f.name));
+          if (auto) as = MC.apx.sort(as);
+          as.forEach((a, i) => sh.layers.push(MC.newLayer(a, !before && i === 0 ? { z: 0.1, role: 'fondo' } : { z: 0.5, role: '' })));
+          /* parallax automático: se reparten en profundidad, de lejos a cerca; si el plano ya tenía capas, por delante de ellas. La cámara deja de estar quieta para que se note */
+          if (auto) {
+            const top = before ? Math.max(...sh.layers.slice(0, before).map((l) => l.z)) : 0, lo = before ? Math.min(0.85, top + 0.05) : 0.1, nw = sh.layers.slice(before);
+            nw.forEach((l, i) => { l.z = r2(lo + ((0.9 - lo) * i) / (nw.length - 1)); }); if (!before) nw[0].role = 'fondo';
+            if (sh.camera.preset === 'none' && !sh.camera.path) MC.applyPreset(sh.camera, 'kenburns', 1);
           }
-          /* parallax automático: las nuevas se reparten en profundidad (en un plano vacío, de fondo a frente; si ya había capas, por delante de ellas) */
-          if (auto) { const top = before ? Math.max(...sh.layers.slice(0, before).map((l) => l.z)) : 0, lo = before ? Math.min(0.9, top + 0.05) : 0.1; sh.layers.slice(before).forEach((l, i, a2) => { l.z = a2.length === 1 ? lo : r2(lo + ((0.9 - lo) * i) / (a2.length - 1)); }); }
           S.li = sh.layers.length - 1; commit(); checkMemory();
-          if (auto) MC.toast(t(list.length + ' capas con profundidad automática: la primera al fondo y la última al frente.', list.length + ' layers with automatic depth: the first at the back and the last in front.'));
+          if (auto) MC.toast(t(list.length + ' capas ordenadas de lejos a cerca, con movimiento. Pulsa reproducir.', list.length + ' layers ordered from far to near, with movement. Press play.'), { label: t('Reproducir', 'Play'), onClick: () => { setTime(curStart()); togglePlay(true); }, ms: 7000 });
         }
       } catch (e) { MC.toast(t('No se pudo leer esa imagen.', 'Could not read that image.')); }
     }
@@ -181,7 +184,55 @@
       else MC.toast(t('Vídeo añadido' + (a.hasAudio ? ' con su audio' : ''), 'Video added' + (a.hasAudio ? ' with its audio' : '')));
     }
     /* superposiciones: imágenes y vídeos en pistas propias, por encima de todo */
+    /* ---------- añadir clips a la línea de tiempo por pistas ----------
+       Con el parallax automático, las imágenes que llegan juntas se apilan solas en pistas (la entera al fondo, los recortes encima) y se mueven según su pista.
+       opt = { track, time, exact }: exact respeta la pista y el momento donde se han soltado. */
+    const ensureTracks = (n) => { const ots = S.project.otracks; while (ots.length < n) ots.push(Object.assign(MC.newOtrack(ots.length + 1), { name: 'V' + (ots.length + 1) })); };
+    const busyAt = (i, a, b) => { const p = S.project, hit = (st, en) => st < b - 0.02 && en > a + 0.02; return p.overlays.some((q) => q.track === i && hit(q.start, q.start + q.dur)) || p.xshots.some((x) => (x.xtrack || 0) === i && hit(x.start, x.start + x.duration)) || p.texts.some((q) => { if (q.kind === 'sub' || (q.track || 0) !== i) return false; const sp = MC.textSpan(q, p); return hit(sp.start, sp.start + sp.dur); }); };
+    /* primera pista por encima de todo lo que se ve en ese tramo */
+    const topTrack = (a, b) => { let i = MC.freeTracks(S.project) - 1; while (i >= 0 && !busyAt(i, a, b)) i--; return i + 1; };
+    async function addClips(files, opt) {
+      const as = [];
+      for (const f of files) {
+        try { if (f.id) { const a = await MC.assets.load(f.id); if (a) as.push(a); } else if (MC.video.isFile(f)) { MC.toast(t('Leyendo el vídeo…', 'Reading the video…')); as.push(await MC.video.add(f, f.name)); } else as.push(await MC.assets.add(f, f.name)); }
+        catch (e) { MC.toast(t('No se pudo leer ese archivo. Para vídeo prueba con MP4 (H.264) o WebM.', 'Could not read that file. For video try MP4 (H.264) or WebM.')); }
+      }
+      if (as.length) await placeClips(as, opt || {});
+    }
+    async function placeClips(as, opt) {
+      const p = S.project, o = opts(), auto = autoPx(), one = as.length === 1, groups = auto && !one ? MC.apx.group(as) : as.map((a) => [a]);
+      let at = r2(opt.time == null ? S.time : opt.time), first = null, n = 0;
+      const mk = (a, track, start, dur, ref) => {
+        const it = MC.newOverlay(a, { track, start: r2(start), dur }); if (!a.video || ref) it.dur = a.video ? Math.min(it.dur, dur) : dur; it.scale = MC.apx.fitScale(a, o, ref); p.overlays.push(it);
+        if (a.video && a.audioId) { const ab = MC.audio.get(a.audioId); if (ab) { const c = MC.audio.newClip('voz', ab, it.start); c.dur = Math.min(ab.dur, it.dur); c.name = it.name + ' · audio'; p.clips.push(c); it.audioClip = c.id; } }
+        first = first || it; n++; return it;
+      };
+      for (const a of as) if (a.video && a.audioId && !MC.audio.get(a.audioId)) await MC.audio.load(a.audioId);
+      for (const g of groups) {
+        const bg = g[0], cut = MC.apx.isCutout(bg), dur = bg.video ? Math.max(0.2, bg.dur) : 4;
+        let tr, len = dur;
+        if (opt.exact) { tr = opt.track; if (cut || !auto) { /* se queda donde se ha soltado */ } else while (busyAt(tr, at, at + dur)) at = r2(Math.max(...p.overlays.filter((q) => q.track === tr && q.start < at + dur && q.start + q.dur > at).map((q) => q.start + q.dur), at + 0.1)); }
+        else if (!cut) { /* una imagen entera taparía lo que haya: si el hueco está ocupado, va detrás del último clip */
+          tr = 0; if (topTrack(at, at + dur) > 0 && p.overlays.some((q) => q.start < at + dur && q.start + q.dur > at)) at = r2(Math.max(at, ...p.overlays.map((q) => q.start + q.dur), ...p.xshots.map((x) => x.start + x.duration)));
+        } else { /* un recorte se pone encima de lo que se ve y dura lo que le queda a la escena */
+          const sc = MC.apx.sceneAt(p, at); if (sc) { len = Math.max(0.5, r2(sc.base.start + sc.base.dur - at)); } tr = topTrack(at, at + len);
+        }
+        ensureTracks(tr + 1);
+        const ref = !cut ? bg : g.length > 1 ? bg : (() => { const sc = MC.apx.sceneAt(p, at); return sc ? MC.assets.get(sc.base.assetId) : null; })();
+        const b = mk(bg, tr, at, len, ref === bg ? null : ref);
+        /* varias imágenes enteras seguidas: cada una con un movimiento suave, alternando */
+        if (auto && g.length === 1 && !one && !cut && !bg.video && groups.length > 1) b.pxMove = ['zoomin', 'left', 'zoomout', 'right'][groups.indexOf(g) % 4];
+        let up = tr; g.slice(1).forEach((a) => { up++; while (busyAt(up, at, at + b.dur)) up++; ensureTracks(up + 1); mk(a, up, at, b.dur, bg); });
+        at = r2(at + b.dur);
+      }
+      S.ov = first.id; S.cl = null; S.tx = null; S.li = -1; S.xs = null; S.multi = []; S.selKind = 'overlay'; S.time = first.start; commit(); checkMemory();
+      const sc = MC.apx.scene(p, first), play = { label: t('Reproducir', 'Play'), onClick: () => { setTime(sc.base.start); togglePlay(true); }, ms: 8000 };
+      if (sc.moving && sc.tracks.length > 1) MC.toast(t('Parallax listo: ' + sc.tracks.length + ' capas, de lejos (V' + (sc.tracks[0] + 1) + ') a cerca (V' + (sc.tracks[sc.tracks.length - 1] + 1) + ').', 'Parallax ready: ' + sc.tracks.length + ' layers, from far (V' + (sc.tracks[0] + 1) + ') to near (V' + (sc.tracks[sc.tracks.length - 1] + 1) + ').'), play);
+      else if (as.some((a) => a.video)) videoNote(as.find((a) => a.video));
+      else MC.toast(n > 1 ? t(n + ' clips añadidos, uno detrás de otro.', n + ' clips added, one after another.') : t('Clip añadido', 'Clip added'), n > 1 ? play : null);
+    }
     async function addOverlays(files, track) {
+      if (S.project.tl === 'free') { await addClips(files, track == null ? null : { track, exact: files.length === 1 }); return; }
       const p = S.project; let at = S.time;
       for (const f of files) {
         try {
@@ -243,21 +294,38 @@
       S.view = 'page'; S.pn = null; commit(); selectShot(first, true); fit(); checkMemory();
       MC.toast(t(list.length + ' página(s) · ' + panels + ' viñeta(s) detectadas. Revisa el orden en la vista «Página».', list.length + ' page(s) · ' + panels + ' panel(s) detected. Check the order in the “Page” view.'));
     }
+    /* PSD en la línea de tiempo por pistas: cada capa es un clip en su pista, en su sitio y tamaño dentro del documento */
+    async function psdToTracks(r) {
+      const p = S.project, o = opts(), at = r2(S.time), dur = 4, base = p.overlays.length || p.xshots.length ? topTrack(at, at + dur) : 0;
+      let k = 0, first = null;
+      for (const l of r.shot.layers) {
+        const a = await MC.assets.load(l.assetId); if (!a) continue; const d2 = l.doc || { w: a.w, h: a.h, left: 0, top: 0 }, s0 = Math.max(o.W / d2.w, o.H / d2.h);
+        ensureTracks(base + k + 1); const it = MC.newOverlay(a, { track: base + k, start: at, dur });
+        Object.assign(it, { name: l.name, scale: s0 / Math.min(o.W / a.w, o.H / a.h), x: ((d2.left + a.w / 2 - d2.w / 2) * s0) / o.W, y: ((d2.top + a.h / 2 - d2.h / 2) * s0) / o.H, opacity: l.opacity == null ? 1 : l.opacity, blend: l.blend || '', visible: l.visible !== false });
+        p.overlays.push(it); first = first || it; k++;
+      }
+      (r.texts || []).forEach((q) => { const it = MC.newText('box', at, p); it.t[p.lang || 'es'] = q.text; ensureTracks(base + k + 1); Object.assign(it, { x: q.x, y: q.y, w: q.w, size: q.size, color: q.color, fill: 'rgba(255,255,255,0)', stroke: 'rgba(0,0,0,0)', align: 'center', anim: 'pop', dur, track: base + k }); p.texts.push(it); });
+      if (first) { S.ov = first.id; S.xs = null; S.li = -1; S.tx = null; S.selKind = 'overlay'; } commit(); checkMemory();
+    }
+    function psdDone(r, warns) {
+      MC.modal(t('PSD importado', 'PSD imported'), h('div', { style: { display: 'grid', gap: '10px' } },
+        h('p', null, t(r.count + ' capas con su nombre y orden. Las capas que reconocemos (fondo, cielo, personaje, texto…) ya tienen su profundidad; revisa el resto.', r.count + ' layers with their names and order. Recognised layers (background, sky, character, text…) already have their depth; check the rest.')),
+        warns.length ? h('ul', { class: 'cap', style: { margin: 0, paddingLeft: '18px', display: 'grid', gap: '4px' } }, warns.map((w) => h('li', null, w))) : h('p', { class: 'cap good' }, t('Sin avisos.', 'No warnings.'))),
+        (c) => [h('button', { class: 'btn btn-p', type: 'button', onClick: c }, t('Entendido', 'Got it'))]);
+    }
     async function importPsd(file) {
       MC.toast(t('Leyendo el PSD…', 'Reading the PSD…'));
       try {
         const r = await MC.importPsd(file), sh = shot(), warns = r.warnings.slice();
         const [pw, ph] = [r.doc.w, r.doc.h];
         if (Math.abs(pw / ph - opts().W / opts().H) > 0.06) warns.push(t('El PSD mide ' + pw + '×' + ph + ' y el proyecto es ' + S.project.ratio + ': se recorta para cubrir el encuadre. Puedes cambiar la proporción en «Formato».', 'The PSD is ' + pw + '×' + ph + ' and the project is ' + S.project.ratio + ': it is cropped to cover the frame. You can change the ratio in “Format”.'));
+        if (S.project.tl === 'free' && !S.xs) { await psdToTracks(r); psdDone(r, warns); return; }
         const startAt = (!sh.layers.length ? curStart() : curStart() + sh.duration);
         if (!sh.layers.length) { sh.layers = r.shot.layers; sh.name = r.shot.name; S.li = -1; }
         else { S.project.shots.splice(S.si + 1, 0, r.shot); }
         (r.texts || []).forEach((q) => { const it = MC.newText('box', Math.round(startAt * 100) / 100, S.project); it.t[S.project.lang || 'es'] = q.text; Object.assign(it, { x: q.x, y: q.y, w: q.w, size: q.size, color: q.color, fill: 'rgba(255,255,255,0)', stroke: 'rgba(0,0,0,0)', align: 'center', anim: 'pop', dur: Math.min(4, (shot() ? r.shot.duration : 4)) }); S.project.texts.push(it); });
         if (!sh.layers.length || sh.layers === r.shot.layers) commit(); else { commit(); selectShot(S.si + 1, true); }
-        MC.modal(t('PSD importado', 'PSD imported'), h('div', { style: { display: 'grid', gap: '10px' } },
-          h('p', null, t(r.count + ' capas con su nombre y orden. Las capas que reconocemos (fondo, cielo, personaje, texto…) ya tienen su profundidad; revisa el resto.', r.count + ' layers with their names and order. Recognised layers (background, sky, character, text…) already have their depth; check the rest.')),
-          warns.length ? h('ul', { class: 'cap', style: { margin: 0, paddingLeft: '18px', display: 'grid', gap: '4px' } }, warns.map((w) => h('li', null, w))) : h('p', { class: 'cap good' }, t('Sin avisos.', 'No warnings.'))),
-          (c) => [h('button', { class: 'btn btn-p', type: 'button', onClick: c }, t('Entendido', 'Got it'))]);
+        psdDone(r, warns);
       } catch (e) { console.error(e); MC.toast(t('No se pudo leer ese PSD.', 'Could not read that PSD.')); }
     }
     async function importAudio(files, track) {
@@ -354,7 +422,7 @@
       const vc = p.clips.find((c) => c.track === 'voz' && S.time >= c.start && S.time < c.start + c.dur - 0.05);
       if (vc && kind !== 'sfx') { it.link = vc.id; MC.toast(t('Vinculado a la locución: aparece y se va con la voz.', 'Linked to the voice-over: it appears and leaves with the voice.')); }
       if (kind === 'bubble' || kind === 'sfx') { const n = p.texts.filter((x) => { const sp = MC.textSpan(x, p); return S.time >= sp.start && S.time < sp.start + sp.dur; }).length; it.x += (n % 3) * 0.12 * (n % 2 ? -1 : 1); it.y += (n % 3) * 0.08; }
-      if (p.tl === 'free' && it.kind !== 'sub') it.track = curVt();
+      if (p.tl === 'free' && it.kind !== 'sub') { if (S.vt != null) it.track = curVt(); else { const sp = MC.textSpan(it, p); it.track = topTrack(sp.start, sp.start + sp.dur); ensureTracks(it.track + 1); } }
       p.texts.push(it); S.tx = it.id; S.li = -1; S.cl = null; S.open.texto = true; commit();
     }
     async function addLibrarySound(item, start) {
@@ -395,7 +463,8 @@
       texto: ['text', 'Texto', 'Text'], efectos: ['sparkle', 'Efectos', 'Effects'], sfx: ['speaker', 'Efectos de sonido', 'Sound effects'], musica: ['note', 'Música', 'Music'], favs: ['star', 'Favoritos', 'Favourites'], curvas: ['curve', 'Curvas', 'Curves'], mezclador: ['mixer', 'Mezclador', 'Mixer'], idiomas: ['globe', 'Idiomas', 'Languages'] };
     const tabLabel = (id) => (id === 'planos' ? (S.project.tl === 'free' ? t('Clips', 'Clips') : S.project.mode === 'page' ? t('Páginas', 'Pages') : S.project.mode === 'webtoon' ? t('Tiras', 'Strips') : t('Planos', 'Shots')) : t(TABS[id][1], TABS[id][2]));
     /* pestañas visibles del espacio actual (según lo que el usuario haya ocultado en Preferencias › Interfaz) */
-    const wsTabs = (ws) => { const all = WS[ws].tabs, k = ws === 'montaje' ? 'm' : 'c', vis = all.filter((id) => !MC.cfg.isHidden('tab:' + k + ':' + id)); return vis.length ? vis : all; };
+    const tabFits = (id) => (S.project.tl !== 'free' || !['vinetas', 'camara', 'rack'].includes(id) ? !(id === 'vinetas' && S.project.mode === 'webtoon') : id !== 'vinetas' && !!S.xs); /* por pistas, la cámara y el rack focus solo tienen sentido con un grupo elegido */
+    const wsTabs = (ws) => { const all = WS[ws].tabs.filter(tabFits), k = ws === 'montaje' ? 'm' : 'c', vis = all.filter((id) => !MC.cfg.isHidden('tab:' + k + ':' + id)); return vis.length ? vis : all; };
     const curTab = () => { const tabs = wsTabs(S.ws); if (!tabs.length) return null; if (!tabs.includes(S.tab[S.ws])) S.tab[S.ws] = tabs[0]; return S.tab[S.ws]; };
     const editView = () => { const sh = shot(); return sh && sh.page ? 'page' : sh && sh.webtoon ? 'strip' : 'cam'; };
     /* la pestaña de Cámara abre la vista de edición de cámara; la de Capas y profundidad, la vista 3D */
@@ -407,7 +476,8 @@
       if (S.ws === v || !WS[v]) return;
       S.ws = v; studio.dataset.ws = v; studio.dataset.tl = WS[v].tl;
       tabView(v === 'montaje' ? curTab() : null);
-      if (v === 'exportar') { togglePlay(false); S.view = 'out'; if (!S.sim && opts().W / opts().H < 0.8) S.sim = 'tiktok'; buildExportPanel(); }
+      if (v === 'exportar') { togglePlay(false); S.view = 'out'; if (!S.sim && opts().W / opts().H < 0.8) { S.sim = 'tiktok'; S.simAuto = true; } buildExportPanel(); }
+      else if (S.simAuto) { S.sim = null; S.simAuto = false; } /* el simulador que se puso solo al exportar no se queda al volver a editar */
       S.fmtOpen = false; S.ovMenu = false; S.viewOpen = false; applyLayout();
       renderTop(); renderRail(); renderPanels(); renderVbar(); buildSim(); renderTimeline(); fit();
       [el.leftEl, el.colL, el.colR].forEach((n) => { if (n) { n.classList.remove('wsfade'); void n.offsetWidth; n.classList.add('wsfade'); } });
@@ -831,7 +901,7 @@
           tb('trash', t('Eliminar capa', 'Delete layer'), () => delLayer(S.li), sel.locked)));
       };
       fillCtl();
-      if (S.project.tl === 'free' && !S.xs) b.append(h('p', { class: 'cap', style: { padding: '8px' } }, t('Aquí se ven las capas de una capa agrupada. Selecciona una en la línea de tiempo o en el panel Clips. Para añadir imágenes sueltas, usa «Importar» o arrástralas a una pista.', 'Here you see the layers of a grouped layer. Pick one on the timeline or in the Clips panel. To add loose images, use “Import” or drag them onto a track.')));
+      if (S.project.tl === 'free' && !S.xs && (S.project.overlays || []).length) { /* la lista de clips va debajo */ } else if (S.project.tl === 'free' && !S.xs) b.append(h('p', { class: 'cap', style: { padding: '8px' } }, t('Lo de arriba está más cerca y tapa a lo de abajo. Usa «Importar» o arrastra tus imágenes a la línea de tiempo.', 'What is on top is nearer and covers what is below. Use “Import” or drag your images onto the timeline.')));
       else if (!sh.layers.length) b.append(h('p', { class: 'cap', style: { padding: '8px' } }, free ? t('Este plano aún no tiene capas. Arrastra aquí imágenes o vídeos, o usa «Importar».', 'This shot has no layers yet. Drag images or videos here, or use “Import”.') : t('Este plano es una página: sus viñetas se editan en la vista «Página».', 'This shot is a page: edit its panels in the “Page” view.')));
       if (free && sh.layers.length) b.append(h('p', { class: 'cap lhint' }, t('Arriba = más cerca (tapa lo de abajo). Arrastra para ordenar.', 'Top = nearer (covers what is below). Drag to reorder.')));
       for (let i = sh.layers.length - 1; i >= 0; i--) {
@@ -863,7 +933,7 @@
       b.ondrop = (e) => { e.preventDefault(); e.stopPropagation(); const sl = slot(e); b.classList.remove('dropping'); b.querySelectorAll('.ins, .insb').forEach((n) => n.classList.remove('ins', 'insb')); dropOnLayers(e.dataTransfer, sl.idx); };
       const ovs = S.project.overlays || [];
       if (ovs.length) {
-        b.append(h('div', { class: 'eyebrow lgrp' }, t('Superposiciones · fijas sobre la ilustración', 'Overlays · fixed above the artwork')));
+        b.append(h('div', { class: 'eyebrow lgrp' }, S.project.tl === 'free' ? t('Clips · de cerca a lejos', 'Clips · near to far') : t('Superposiciones · fijas sobre la ilustración', 'Overlays · fixed above the artwork')));
         ovs.slice().sort((x, y) => y.track - x.track).forEach((it) => {
           const a = MC.assets.get(it.assetId), tr = S.project.otracks[it.track] || {};
           b.append(h('div', { class: 'layer' + (it.id === S.ov ? ' on' : '') + (it.visible === false || tr.visible === false ? ' off' : ''), onClick: () => { S.ov = it.id; S.tx = null; S.cl = null; S.li = -1; if (S.time < it.start || S.time >= it.start + it.dur) setTime(it.start + Math.min(0.3, it.dur / 2)); S.dirty = true; renderLayers(); renderInspector(); renderTimeline(); } },
@@ -972,7 +1042,7 @@
 
       /* plano */
       const planoNodes = [
-        nameIn(t('Nombre del plano', 'Shot name'), sh.name, (v) => { if (v) { sh.name = v; commit(); } }),
+        nameIn(sh.xtrack != null && p.tl === 'free' ? t('Nombre del grupo', 'Group name') : t('Nombre del plano', 'Shot name'), sh.name, (v) => { if (v) { sh.name = v; commit(); } }),
         (() => { let rp = null, d0 = sh.duration; return MC.ui.slider({ label: t('Duración', 'Duration'), min: 0.5, max: 20, step: 0.1, value: sh.duration, fmt: (v) => v.toFixed(1) + ' s', onInput: (v) => { if (S.ripple && !rp) rp = rippleBegin(curStart() + d0); sh.duration = v; if (rp) rippleApply(rp, v - d0); layoutClips(); touch(); }, onChange: () => { rp = null; commit(); } }); })(),
       ];
       const isX = !!(S.xs && xById(S.xs));
@@ -1068,7 +1138,7 @@
       const projNodes = [
         MC.formatPicker(st, () => { p.ratio = st.ratio; p.res = st.res; p.zoomPlan = st.zoom; fit(); commit(); }),
         h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: autoPx(), onChange: (e) => { p.autoPx = e.target.checked; commit(); } }),
-          h('span', null, t('Parallax automático al subir varias ilustraciones', 'Automatic parallax when uploading several illustrations'), h('small', null, t('Activado: las imágenes que subes juntas se reparten solas en profundidad (la primera al fondo) y, en la línea por pistas, se agrupan en una capa agrupada. Desactivado: se añaden sueltas, todas a la misma profundidad, y las ordenas tú.', 'On: images uploaded together are spread in depth automatically (the first at the back) and, in the by-tracks timeline, grouped into a grouped layer. Off: they are added loose, all at the same depth, and you order them yourself.')))),
+          h('span', null, t('Parallax automático', 'Automatic parallax'), h('small', null, p.tl === 'free' ? t('Los clips que se ven a la vez se mueven solos según su pista (V1, lo más lejano). Las imágenes que subes juntas se apilan solas en pistas.', 'Clips shown at the same time move by themselves according to their track (V1, the farthest). Images uploaded together stack on tracks by themselves.') : t('Las imágenes que subes juntas se ordenan solas de lejos a cerca y la cámara del plano empieza a moverse. Desactivado: entran todas a la misma profundidad.', 'Images uploaded together are ordered from far to near by themselves and the shot’s camera starts moving. Off: they all come in at the same depth.')))),
         h('div', { class: 'field' }, h('span', { class: 'cap' }, t('Intensidad del parallax', 'Parallax intensity')),
           MC.ui.seg([{ v: 'subtle', l: t('Sutil', 'Subtle') }, { v: 'normal', l: 'Normal' }, { v: 'wild', l: t('Exagerado', 'Exaggerated') }], p.parallax, (v) => { p.parallax = v; commit(); })),
         h('div', { class: 'field' }, h('span', { class: 'cap' }, t('Curva de profundidad', 'Depth curve')),
@@ -1486,7 +1556,7 @@
         const grid = h('div', { class: 'agrid', role: 'group', 'aria-label': t('Colocar en el encuadre', 'Place in the frame') }, [[-1, -1], [0, -1], [1, -1], [-1, 0], [0, 0], [1, 0], [-1, 1], [0, 1], [1, 1]].map((q) =>
           h('button', { type: 'button', class: 'btn btn-s', title: t('Colocar aquí', 'Place here'), 'aria-label': t('Colocar ', 'Place ') + ['↖', '↑', '↗', '←', '·', '→', '↙', '↓', '↘'][(q[1] + 1) * 3 + q[0] + 1], onClick: () => place(q[0], q[1]) }, ['↖', '↑', '↗', '←', '·', '→', '↙', '↓', '↘'][(q[1] + 1) * 3 + q[0] + 1])));
         ovNodes.push(nameIn(t('Nombre', 'Name'), ovx.name, (v) => { if (v) { ovx.name = v; commit(); } }),
-          h('p', { class: 'cap' }, isV ? t('Vídeo · ', 'Video · ') + (oa ? oa.w + '×' + oa.h + ' · ' + oa.dur.toFixed(1) + ' s' : '') + (ovx.audioClip ? t(' · con audio en la pista de locución', ' · with audio on the voice track') : '') : t('Imagen fija encima de la ilustración, sin moverse con la cámara.', 'Still image above the artwork, not moving with the camera.')),
+          h('p', { class: 'cap' }, isV ? t('Vídeo · ', 'Video · ') + (oa ? oa.w + '×' + oa.h + ' · ' + oa.dur.toFixed(1) + ' s' : '') + (ovx.audioClip ? t(' · con audio en la pista de locución', ' · with audio on the voice track') : '') : p.tl === 'free' ? t('Imagen', 'Image') + (oa ? ' · ' + oa.w + '×' + oa.h : '') : t('Imagen fija encima de la ilustración, sin moverse con la cámara.', 'Still image above the artwork, not moving with the camera.')),
           MC.ui.slider({ label: t('Empieza en', 'Starts at'), min: 0, max: Math.max(total, ovx.start + 1), step: 0.05, value: ovx.start, fmt: (v) => v.toFixed(2) + ' s', onInput: (v) => setA('start', v), onChange: commit }),
           MC.ui.slider({ label: t('Dura', 'Length'), min: 0.2, max: Math.max(60, ovx.dur), step: 0.05, value: ovx.dur, fmt: (v) => v.toFixed(2) + ' s', onInput: (v) => setA('dur', v), onChange: commit }));
         if (isV && oa) ovNodes.push(MC.ui.slider({ label: t('Empieza en el segundo (del vídeo)', 'Starts at second (of the video)'), min: 0, max: Math.max(0.1, oa.dur - 0.1), step: 0.05, value: ovx.offset || 0, fmt: (v) => v.toFixed(2) + ' s', onInput: (v) => setA('offset', v), onChange: commit }),
@@ -1683,9 +1753,10 @@
           h('button', { class: 'btn btn-s btn-sm btn-danger', type: 'button', style: { justifySelf: 'start' }, onClick: () => { p.notes = p.notes.filter((n) => n.id !== mkx.id); S.mk = null; S.selKind = 'shot'; commit(); } }, MC.icon('trash', 14), t('Eliminar', 'Delete')));
       }
 
-      const ordered = [sec('plano', t('Plano', 'Shot') + ' · ' + sh.name, planoNodes), sec('camara', t('Cámara', 'Camera'), camNodes),
+      const ordered = [sec('plano', (sh.xtrack != null && p.tl === 'free' ? t('Grupo', 'Group') : t('Plano', 'Shot')) + ' · ' + sh.name, planoNodes), sec('camara', t('Cámara', 'Camera'), camNodes),
         sec('capa', l ? t('Capa', 'Layer') + ' · ' + l.name : t('Capa', 'Layer'), l ? capaNodes.concat([alignRow(false)]) : capaNodes), sec('proyecto', t('Formato y parallax', 'Format and parallax'), projNodes),
-        sec('overlay', t('Superposición', 'Overlay') + (ovx ? ' · ' + ovx.name : ''), ovx ? ovNodes.concat([alignRow(false)]) : ovNodes), sec('multi', t('Selección múltiple', 'Multiple selection'), mNodes.length ? mNodes.concat([alignRow(true)]) : mNodes), sec('subs', t('Subtítulos', 'Subtitles') + (sbx ? ' · ' + sbx.name : ''), sbNodes), sec('marker', t('Marcador', 'Marker'), mkNodes), sec('vinetas', t('Viñetas del proyecto', 'Project panels'), vinetasNodes), sec('vineta', t('Viñeta del plano', 'Shot panel'), vinetaNodes), sec('transicion', t('Transición de entrada', 'Entry transition'), trNodes)];
+        sec('overlay_px', t('Movimiento', 'Movement'), ovx && p.tl === 'free' ? apxNodes(ovx) : []),
+        sec('overlay', (p.tl === 'free' ? t('Clip', 'Clip') : t('Superposición', 'Overlay')) + (ovx ? ' · ' + ovx.name : ''), ovx ? ovNodes.concat([alignRow(false)]) : ovNodes), sec('multi', t('Selección múltiple', 'Multiple selection'), mNodes.length ? mNodes.concat([alignRow(true)]) : mNodes), sec('subs', t('Subtítulos', 'Subtitles') + (sbx ? ' · ' + sbx.name : ''), sbNodes), sec('marker', t('Marcador', 'Marker'), mkNodes), sec('vinetas', t('Viñetas del proyecto', 'Project panels'), vinetasNodes), sec('vineta', t('Viñeta del plano', 'Shot panel'), vinetaNodes), sec('transicion', t('Transición de entrada', 'Entry transition'), trNodes)];
       const allP = MC.presets.all(), presIn = h('input', { type: 'file', accept: '.json,application/json', hidden: true, id: 'f-presets', onChange: async (e) => {
         const f = e.target.files[0]; e.target.value = ''; if (!f) return;
         try { const n = MC.presets.importFrom(await f.text()); renderInspector(); MC.toast(t(n + ' presets importados', n + ' presets imported')); } catch (err) { MC.toast(t('Ese archivo no es de presets de MotionComic Studio.', 'That file is not a MotionComic Studio presets file.')); }
@@ -1732,8 +1803,35 @@
       return c;
     }
     /* línea de tiempo por pistas: panel de clips (añadir y ver lo que hay en cada pista) */
+    /* en el clip: lo cerca que está dentro de su escena (o que está quieto) */
+    const pxBadge = (it) => {
+      if (!autoPx()) return null; if (it.pxOff) return h('i', { class: 'pxb', title: t('Quieto: no se mueve con la escena', 'Still: does not move with the scene') }, '■');
+      const sc = MC.apx.scene(S.project, it); if (!sc.moving) return null; const m = MC.apx.moveOf(sc.move);
+      return h('i', { class: 'pxb', title: t('Movimiento de la escena: ', 'Scene movement: ') + t(m.es, m.en) }, sc.tracks.length > 1 ? MC.apx.zName(MC.apx.zOf(sc, it)) : m.ic + ' ' + t(m.es, m.en));
+    };
+    /* controles del parallax automático. it = clip elegido (o null: la escena que hay en el cabezal) */
+    function apxNodes(it) {
+      const p = S.project, on = autoPx(), A = MC.apx, sc = it ? A.scene(p, it) : A.sceneAt(p, S.time);
+      const head = h('label', { class: 'check pxon' }, h('input', { type: 'checkbox', checked: on, onChange: (e) => { p.autoPx = e.target.checked; commit(); } }),
+        h('span', null, t('Parallax automático', 'Automatic parallax'), h('small', null, t('Los clips que se ven a la vez se mueven solos: V1 es lo más lejano y cada pista de encima, más cerca.', 'Clips shown at the same time move by themselves: V1 is the farthest and each track above it is nearer.'))));
+      if (!on) return [head];
+      if (it && it.pxOff) return [head, quiet(it)];
+      if (!it && S.xs && xById(S.xs) && !xById(S.xs).adj) return [head, h('p', { class: 'cap' }, t('Has elegido un grupo: su movimiento se cambia en la pestaña Cámara.', 'You picked a group: change its movement in the Camera tab.'))];
+      if (!sc) return [head, h('p', { class: 'cap' }, t('Pon el cabezal sobre un clip para elegir cómo se mueve su escena.', 'Place the playhead on a clip to choose how its scene moves.'))];
+      const base = sc.base, multi = sc.tracks.length > 1, z = it ? A.zOf(sc, it) : 0;
+      const preview = () => { setTime(base.start); togglePlay(true); };
+      const own = it ? [multi && sc.moving ? MC.ui.slider({ label: t('Profundidad', 'Depth'), min: 0, max: 1, step: 0.01, value: z, fmt: (v) => A.zName(v) + (it.pxZ == null ? ' · auto' : ''), onInput: (v) => { it.pxZ = r2(v); S.dirty = true; touch(); }, onChange: commit }) : null,
+        it.pxZ != null ? h('button', { class: 'btn btn-s btn-sm', type: 'button', style: { justifySelf: 'start' }, onClick: () => { delete it.pxZ; commit(); } }, MC.icon('undo', 14), t('Volver a la profundidad de su pista', 'Back to its track’s depth')) : null, quiet(it)] : [];
+      const scene = [h('div', { class: 'field' }, h('span', { class: 'cap' }, multi ? t('Movimiento de la escena · ' + sc.tracks.length + ' capas', 'Scene movement · ' + sc.tracks.length + ' layers') : t('Movimiento de la imagen', 'Image movement')),
+          h('div', { class: 'pxmoves', role: 'group', 'aria-label': t('Movimiento', 'Movement') }, A.MOVES.map((m) => h('button', { type: 'button', class: 'pxm', 'data-mv': m.v, 'aria-pressed': String(sc.move === m.v), onClick: () => { const all = base.pxCut ? S.project.overlays.filter((q) => q.pxCut && q.pxCut.id === base.pxCut.id) : [base]; /* los trozos de un mismo corte cambian juntos */ all.forEach((q) => { if (m.v === 'auto') delete q.pxMove; else q.pxMove = m.v; }); commit(); if (m.v !== 'still') preview(); else togglePlay(false); } }, h('i', { 'aria-hidden': 'true' }, m.ic), t(m.es, m.en)))),
+          !multi && sc.move === 'auto' ? h('span', { class: 'cap' }, t('Con una sola imagen, «Auto» la deja quieta. Pon otra en una pista de encima o elige un movimiento.', 'With a single image, “Auto” keeps it still. Put another one on a track above or choose a movement.')) : null),
+        sc.moving ? MC.ui.slider({ label: t('Intensidad del movimiento', 'Movement strength'), min: 0.2, max: 2, step: 0.05, value: sc.amt, fmt: (v) => Math.round(v * 100) + ' %', onInput: (v) => { base.pxAmt = v; S.dirty = true; touch(); }, onChange: commit }) : null];
+      return it ? own.concat(scene, head) : [head].concat(scene);
+    }
+    const quiet = (it) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!it.pxOff, onChange: (e) => { if (e.target.checked) it.pxOff = true; else delete it.pxOff; commit(); } }), h('span', null, t('Dejar este clip quieto', 'Keep this clip still'), h('small', null, t('Para logos, marcos o carteles: no se mueve con la escena.', 'For logos, frames or signs: it does not move with the scene.'))));
+    const addTrack = () => { ensureTracks(S.project.otracks.length + 1); S.vt = S.project.otracks.length - 1; commit(); };
     function clipsPanel() {
-      const p = S.project, ots = p.otracks, cur = ots[curVt()];
+      const p = S.project, ots = p.otracks;
       const row = (ic, label, kind, name, onClick) => h('div', { class: 'layer', role: 'button', tabindex: '0', onClick, onKeydown: (e) => { if (e.key === 'Enter') onClick(); } }, h('span', { class: 'ln' }, MC.icon(ic, 14), ' ', h('b', null, name), h('span', { class: 'cap' }, ' · ' + kind)));
       const items = [];
       ots.forEach((tr, i) => {
@@ -1742,14 +1840,14 @@
         p.texts.filter((q) => q.kind !== 'sub' && (q.track || 0) === i).forEach((q) => items.push({ i, o: q.start, n: row('text', '', t('texto', 'text'), (MC.textOf(q, p) || t('(sin texto)', '(no text)')).replace(/\n/g, ' ').slice(0, 28), () => { S.tx = q.id; S.ov = null; S.cl = null; S.li = -1; S.xs = null; S.selKind = 'text'; setTime(MC.textSpan(q, p).start + 0.01); renderInspector(); renderLayers(); renderTimeline(); }) }));
       });
       return [h('div', { class: 'box' },
-        h('p', { class: 'cap' }, t('Pista elegida: ', 'Picked track: ') + cur.name + t('. Elígela pulsando su nombre en la línea de tiempo. Lo que añadas aquí cae en el cabezal.', '. Pick it by clicking its name on the timeline. What you add goes at the playhead.')),
-        h('button', { class: 'btn btn-p', type: 'button', onClick: () => { fileOv.dataset.track = curVt(); fileOv.click(); } }, MC.icon('plus', 15), t('Añadir imágenes o vídeos', 'Add images or videos')),
-        h('button', { class: 'btn btn-s btn-sm', type: 'button', style: { justifySelf: 'start' }, onClick: () => addText('box') }, MC.icon('text', 14), t('Añadir texto o bocadillo', 'Add text or bubble')),
-        h('button', { class: 'btn btn-s btn-sm', type: 'button', style: { justifySelf: 'start' }, onClick: () => openAssetPicker({ title: t('Capa agrupada: elige imágenes', 'Grouped layer: choose images'), onPick: (ids) => addXShots(ids, curVt(), S.time) }) }, MC.icon('layersx', 14), t('Añadir capa agrupada (parallax)', 'Add grouped layer (parallax)')),
-        h('button', { class: 'btn btn-s btn-sm', type: 'button', style: { justifySelf: 'start' }, onClick: () => { ots.push(Object.assign(MC.newOtrack(ots.length + 1), { name: 'V' + (ots.length + 1) })); S.vt = ots.length - 1; commit(); } }, MC.icon('plus', 14), t('Añadir una pista', 'Add a track'))),
-        h('div', { class: 'eyebrow' }, t('Clips del proyecto', 'Project clips')),
-        items.length ? h('div', { style: { display: 'grid', gap: '2px' } }, items.sort((a, b) => b.i - a.i || a.o - b.o).map((q) => q.n)) : h('p', { class: 'cap' }, t('Aún no hay clips: importa imágenes o vídeos, o añade un texto.', 'No clips yet: import images or videos, or add a text.')),
-        h('p', { class: 'cap' }, t('Las capas agrupadas reúnen varias capas con profundidad (parallax): selecciónalas para ver y ordenar sus capas en el panel Capas.', 'Grouped layers bundle several layers with depth (parallax): select one to see and reorder its layers in the Layers panel.'))];
+        h('button', { class: 'btn btn-p', type: 'button', onClick: () => { fileOv.dataset.track = 'auto'; fileOv.click(); } }, MC.icon('plus', 15), t('Añadir imágenes o vídeos', 'Add images or videos')),
+        h('p', { class: 'cap' }, autoPx() ? t('Sube juntas las capas de una escena (fondo, personaje, primer plano…): se colocan solas en pistas y se mueven con profundidad.', 'Upload the layers of a scene together (background, character, foreground…): they are placed on tracks by themselves and move with depth.') : t('Se añaden en el cabezal, una detrás de otra.', 'They are added at the playhead, one after another.')),
+        h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, h('button', { class: 'btn btn-s btn-sm', type: 'button', onClick: () => addText('box') }, MC.icon('text', 14), t('Texto', 'Text')),
+          h('button', { class: 'btn btn-s btn-sm', type: 'button', onClick: addTrack }, MC.icon('plus', 14), t('Pista', 'Track')))),
+        h('div', { class: 'box', 'data-px': '1' }, h('div', { class: 'eyebrow' }, t('Movimiento', 'Movement')), apxNodes(null)),
+        h('div', { class: 'box' },
+        h('div', { class: 'eyebrow' }, t('Clips · de cerca a lejos', 'Clips · near to far')),
+        items.length ? h('div', { style: { display: 'grid', gap: '2px' } }, items.sort((a, b) => b.i - a.i || a.o - b.o).map((q) => q.n)) : h('p', { class: 'cap' }, t('Aún no hay clips: importa imágenes o vídeos, o añade un texto.', 'No clips yet: import images or videos, or add a text.')))];
     }
     function shotsPanel() {
       if (S.project.tl === 'free') return clipsPanel();
@@ -1766,7 +1864,7 @@
     async function addXShotFromPicker() { await openAssetPicker({ title: t('Plano superpuesto: elige imágenes', 'Overlapping shot: choose images'), onPick: (ids) => addXShots(ids, S.project.tl === 'free' ? curVt() : 0, S.time) }); }
     /* ---------- capas agrupadas (línea de tiempo por pistas) ----------
        Agrupar: las imágenes y vídeos elegidos pasan a ser capas de una capa agrupada (la de pista más alta queda más cerca) con su tramo de tiempo.
-       Desagrupar: cada capa vuelve a ser un clip suelto, en pistas consecutivas. La posición y el tamaño de cada capa se reinician al agrupar y desagrupar. */
+       Desagrupar: cada capa vuelve a ser un clip suelto, en pistas consecutivas. Cada capa conserva su sitio, tamaño y aspecto. */
     /* capa de ajuste: una capa agrupada sin imágenes cuyos efectos afectan a todo lo que hay debajo (en pistas más bajas) */
     function addAdjustment(track) {
       const p = S.project, x = MC.newShot(t('Capa de ajuste', 'Adjustment layer'));
@@ -1794,20 +1892,32 @@
       return [head, h('div', { class: 'box' }, h('div', { class: 'eyebrow' }, t('Tipo y ajustes', 'Type and settings')), transEditor(holder, false))];
     }
     const selectedOverlays = () => (S.multi.length > 1 ? S.multi : S.ov ? ['o:' + S.ov] : []).filter((k) => k[0] === 'o').map((k) => ovById(k.slice(2))).filter(Boolean);
+    /* al agrupar (dir 1) y desagrupar (dir -1) se conservan posición, tamaño, giro, opacidad, volteo, mezcla y aspecto. La superposición mide respecto a «cabe entera» y la capa respecto a «cubre» */
+    function keepLook(from, to, a, dir) {
+      const o = opts(), r = Math.max(o.W / a.w, o.H / a.h) / Math.min(o.W / a.w, o.H / a.h), sc = from.scale == null ? 1 : from.scale;
+      to.scale = dir > 0 ? sc / r : sc * r; to.x = from.x || 0; to.y = from.y || 0; if (from.rot) to.rot = from.rot; to.opacity = from.opacity == null ? 1 : from.opacity; if (from.blend) to.blend = from.blend;
+      const f = dir > 0 ? from.flip : from.flipX; if (f) to[dir > 0 ? 'flipX' : 'flip'] = true;
+      ['look', 'shape', 'crop', 'anim', 'kf', 'r3', 'persp', 'key', 'pivot', 'visible'].forEach((k) => { if (from[k] != null) to[k] = JSON.parse(JSON.stringify(from[k])); });
+    }
     function groupSelected() {
       const p = S.project; if (p.tl !== 'free') { MC.toast(t('Agrupar solo existe en la línea de tiempo por pistas.', 'Grouping only exists in the by-tracks timeline.')); return false; }
       const list = selectedOverlays(); if (!list.length) { MC.toast(t('Elige primero imágenes o vídeos (Ctrl o Mayús + clic para elegir varios).', 'Pick images or videos first (Ctrl or Shift + click to pick several).')); return false; }
       list.sort((a, b) => a.track - b.track || p.overlays.indexOf(a) - p.overlays.indexOf(b));
       const start = Math.min(...list.map((o) => o.start)), end = Math.max(...list.map((o) => o.start + o.dur)), x = MC.newShot(list.length === 1 ? list[0].name : t('Capa agrupada', 'Grouped layer'));
       Object.assign(x, { start: r2(start), duration: r2(Math.max(0.5, end - start)), xtrack: Math.min(...list.map((o) => o.track)), fx: [] }); delete x.transition; MC.applyPreset(x.camera, 'none', 1);
-      list.forEach((o, i) => { const a = MC.assets.get(o.assetId); if (!a) return; const L = MC.newLayer(a, { z: 0.5, role: '' }); L.z = list.length > 1 ? Math.round((0.15 + (0.7 * i) / (list.length - 1)) * 100) / 100 : 0.5; L.name = o.name; if (a.video) L.vloop = true; L.ts = r2(o.start - start); L.te = r2(o.start + o.dur - start); x.layers.push(L); });
+      const sc0 = MC.apx.scene(p, list[0]), zs0 = list.map((o) => MC.apx.zOf(sc0, o)); if (sc0.moving) Object.assign(x.camera, MC.apx.camera(p, sc0)); /* conserva el movimiento que ya tenía */
+      if (sc0.moving) x.px0 = { move: sc0.base.pxMove || null, amt: sc0.base.pxAmt == null ? null : sc0.base.pxAmt }; /* para devolverlo al desagrupar */
+      list.forEach((o, i) => { const a = MC.assets.get(o.assetId); if (!a) return; const L = MC.newLayer(a, { z: 0.5, role: '' }); L.z = sc0.moving ? r2(zs0[i]) : list.length > 1 ? Math.round((0.15 + (0.7 * i) / (list.length - 1)) * 100) / 100 : 0.5; L.role = i === 0 && !MC.apx.isCutout(a) ? 'fondo' : ''; L.name = o.name; keepLook(o, L, a, 1); if (a.video) L.vloop = true; L.ts = r2(o.start - start); L.te = r2(o.start + o.dur - start); x.layers.push(L); });
+      /* lo mismo que hace el parallax automático: agranda lo justo cada capa para que el movimiento no enseñe sus bordes */
+      if (sc0.moving) { const o1 = opts(); x.layers.forEach((L, i) => { const q = MC.apx.at(p, list[i], MC.assets.get(L.assetId), o1, list[i].start); if (q) L.scale *= q.k; }); }
       p.overlays = p.overlays.filter((o) => !list.includes(o)); p.xshots.push(x); S.multi = []; S.ov = null; S.expand[x.id] = true; commit(); selectXs(x.id, true);
       MC.toast(t('Agrupado en una capa agrupada (' + list.length + ' capas). Desplégala con la flecha ▸ y ordena sus capas en el panel Capas.', 'Grouped into one grouped layer (' + list.length + ' layers). Unfold it with the ▸ arrow and order its layers in the Layers panel.')); return true;
     }
     function ungroupSelected() {
       const p = S.project, x = S.xs && xById(S.xs); if (p.tl !== 'free' || !x) { MC.toast(t('Elige primero una capa agrupada.', 'Pick a grouped layer first.')); return false; }
       const tr0 = x.xtrack || 0; while (p.otracks.length < tr0 + x.layers.length) p.otracks.push(Object.assign(MC.newOtrack(p.otracks.length + 1), { name: 'V' + (p.otracks.length + 1) }));
-      const made = []; x.layers.forEach((l, i) => { const a = MC.assets.get(l.assetId); if (!a) return; const ts = l.ts || 0, te = l.te == null ? x.duration : l.te, o = MC.newOverlay(a, { track: tr0 + i, start: r2(x.start + ts), dur: r2(Math.max(0.2, te - ts)) }); o.scale = 1; o.name = l.name || o.name; made.push(o); });
+      const made = []; x.layers.forEach((l, i) => { const a = MC.assets.get(l.assetId); if (!a) return; const ts = l.ts || 0, te = l.te == null ? x.duration : l.te, o = MC.newOverlay(a, { track: tr0 + i, start: r2(x.start + ts), dur: r2(Math.max(0.2, te - ts)) }); if (l.doc) o.scale = 1; else keepLook(l, o, a, -1); o.name = l.name || o.name; made.push(o); });
+      if (x.px0 && made[0]) { if (x.px0.move) made[0].pxMove = x.px0.move; if (x.px0.amt != null) made[0].pxAmt = x.px0.amt; }
       p.xshots = p.xshots.filter((q) => q !== x); p.overlays.push(...made); S.xs = null; S.li = -1; S.multi = made.length > 1 ? made.map((o) => 'o:' + o.id) : []; S.selKind = made.length > 1 ? 'multi' : 'overlay'; S.ov = made.length ? made[made.length - 1].id : null; commit();
       MC.toast(t('Desagrupada: ' + made.length + ' clips sueltos, uno por pista.', 'Ungrouped: ' + made.length + ' loose clips, one per track.')); return true;
     }
@@ -1817,27 +1927,10 @@
       for (const id of ids) { const a = await MC.assets.load(id); if (!a) continue; const x = MC.newShot(a.name.replace(/\.[a-z0-9]+$/i, '')); const L = MC.newLayer(a, { z: 0.5, role: '' }); L.z = 0.5; if (a.video) { L.vloop = true; x.duration = clamp(Math.round(a.dur * 10) / 10, 1, 30); } else x.duration = 4; x.layers.push(L); MC.applyPreset(x.camera, 'none', 1); x.start = r2(t0); x.xtrack = p.tl === 'free' ? clamp(track, 0, p.otracks.length - 1) : clamp(track, 0, p.xtracks.length - 1); x.fx = []; delete x.transition; p.xshots.push(x); last = x; t0 += x.duration; }
       if (last) { commit(); selectXs(last.id, true); MC.toast(p.tl === 'free' ? t('Capa agrupada creada. Despliégala con la flecha ▸ para ver sus capas.', 'Grouped layer created. Unfold it with the ▸ arrow to see its layers.') : t('Plano superpuesto creado: se ve a la vez que el principal.', 'Overlapping shot created: it shows at the same time as the main one.')); }
     }
-    /* parallax automático: al subir varias ilustraciones juntas se reparten solas en profundidad (la primera, al fondo) */
-    const autoPx = () => S.project.autoPx !== false;
-    const stackZ = (i, n) => (n <= 1 ? 0.5 : r2(0.1 + (0.8 * i) / (n - 1)));
-    async function addGrouped(files, track) {
-      const p = S.project, x = MC.newShot(t('Capa agrupada', 'Grouped layer')); let dur = 4, n = 0;
-      try {
-        for (const f of files) {
-          const isV = MC.video.isFile(f); if (isV) MC.toast(t('Leyendo el vídeo…', 'Reading the video…'));
-          const a = isV ? await MC.video.add(f, f.name) : await MC.assets.add(f, f.name);
-          const L = MC.newLayer(a, { z: 0.5, role: n === 0 ? 'fondo' : '' }); L.name = a.name.replace(/\.[a-z0-9]+$/i, ''); if (isV) { L.vloop = true; dur = Math.max(dur, clamp(Math.round(a.dur * 10) / 10, 1, 30)); }
-          x.layers.push(L); n++;
-        }
-      } catch (e) { MC.toast(t('No se pudo leer ese archivo. Para vídeo prueba con MP4 (H.264) o WebM.', 'Could not read that file. For video try MP4 (H.264) or WebM.')); }
-      if (!n) return;
-      x.layers.forEach((L, i) => { L.z = stackZ(i, n); });
-      Object.assign(x, { start: r2(S.time), duration: dur, xtrack: clamp(track, 0, p.otracks.length - 1), fx: [] }); delete x.transition; MC.applyPreset(x.camera, 'none', 1);
-      p.xshots.push(x); S.expand[x.id] = true; commit(); selectXs(x.id, true); checkMemory();
-      MC.toast(t(n + ' imágenes agrupadas con profundidad automática (la primera al fondo). Reordénalas en Capas.', n + ' images grouped with automatic depth (the first one at the back). Reorder them in Layers.'));
-    }
+    /* parallax automático: en pistas mueve los clips según su pista; por planos, reparte en profundidad las capas que se suben juntas */
+    const autoPx = () => (S.project.tl === 'free' ? S.project.autoPx === true : S.project.autoPx !== false);
     function resourcesPanel() {
-      const p = S.project, ids = [...new Set(p.shots.flatMap((sh) => sh.layers.map((l) => l.assetId)))], aud = [...new Set(p.clips.map((c) => c.assetId))];
+      const p = S.project, ids = [...new Set(p.shots.concat(p.xshots || []).flatMap((sh) => sh.layers.map((l) => l.assetId)).concat((p.overlays || []).map((q) => q.assetId)))], aud = [...new Set(p.clips.map((c) => c.assetId))];
       const row = (thumb, name, meta, drag) => h('div', Object.assign({ class: 'layer', style: { cursor: drag ? 'grab' : 'default' }, title: drag ? t('Arrástralo a la línea de tiempo o a las capas', 'Drag it to the timeline or the layers') : null }, drag ? { draggable: 'true', onDragstart: (e) => { e.dataTransfer.setData(MIME_ASSET, JSON.stringify([drag])); e.dataTransfer.effectAllowed = 'copy'; } } : {}), thumb ? h('img', { class: 'lt', src: thumb, alt: '' }) : h('span', { class: 'lt' }), h('span', { class: 'ln' }, name), h('span', { class: 'lz' }, meta));
       const dirIn = h('input', { type: 'file', webkitdirectory: '', directory: '', multiple: true, hidden: true, onChange: (e) => { const fs = [...e.target.files].filter((f) => !/(^|\/)\./.test(f.webkitRelativePath || f.name)); e.target.value = ''; if (fs.length) importFiles(fs, 'layers'); } });
       const fontIn = h('input', { type: 'file', accept: '.ttf,.otf,.woff,.woff2', hidden: true, onChange: async (e) => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const rec = await MC.fonts.add(f); p.fonts.push(rec); commit(); MC.toast(t('Tipografía añadida: ', 'Font added: ') + rec.name); } catch (err) { MC.toast(t('No se pudo leer esa tipografía.', 'Could not read that font.')); } } });
@@ -1862,6 +1955,7 @@
       try {
         if (it.kind === 'audio') { const a = await MC.audio.load(it.id); const c = MC.audio.newClip(how === 'musica' ? 'musica' : how === 'sfx' ? 'sfx' : how === 'voz' ? 'voz' : (a.dur >= 20 ? 'musica' : 'sfx'), a, S.time); p.clips.push(c); S.cl = c.id; S.tx = null; commit(); return; }
         const a = await MC.assets.load(it.id); if (!a) { MC.toast(t('Ese recurso ya no está disponible.', 'That asset is no longer available.')); return; }
+        if (p.tl === 'free' && !S.xs) { await addClips([it]); return; }
         if (how === 'overlay') { const o = MC.newOverlay(a, { track: 0, start: S.time, dur: 4 }); o.scale = 0.6; if (!a.video) o.dur = Math.max(1, Math.min(MC.totalTime(p) - S.time, 6)) || 4; p.overlays.push(o); S.ov = o.id; S.cl = null; S.tx = null; S.li = -1; commit(); return; }
         const sh = shot(), empty = sh.layers.length === 0, L = MC.newLayer(a, empty ? { z: 0.1, role: 'fondo' } : { z: 0.5, role: '' }); if (a.video) L.vloop = true; sh.layers.push(L); S.li = sh.layers.length - 1; commit(); checkMemory();
       } catch (e) { MC.toast(t('No se pudo usar ese recurso.', 'Could not use that asset.')); }
@@ -2127,10 +2221,10 @@
     function summaryPanel() {
       const p = S.project, total = MC.totalTime(p), me = MC.memEstimate(p), size = MC.frameSize(p.ratio, p.res);
       const cell = (b, sp) => h('div', null, h('b', null, b), h('span', null, sp));
-      return [h('div', { class: 'box' }, h('div', { class: 'sumgrid' }, cell(p.shots.length, t('planos', 'shots')), cell(total.toFixed(1) + ' s', t('duración', 'duration')), cell(p.ratio, size.w + '×' + size.h), cell(p.langs.map((l) => l.toUpperCase()).join(' '), t('idiomas', 'languages')),
+      return [h('div', { class: 'box' }, h('div', { class: 'sumgrid' }, p.tl === 'free' ? cell(p.overlays.length + p.xshots.length, t('clips', 'clips')) : cell(p.shots.length, p.mode === 'page' ? t('páginas', 'pages') : p.mode === 'webtoon' ? t('tiras', 'strips') : t('planos', 'shots')), cell((p.tl === 'free' && !MC.freeEnd(p) ? 0 : total).toFixed(1) + ' s', t('duración', 'duration')), cell(p.ratio, size.w + '×' + size.h), cell(p.langs.map((l) => l.toUpperCase()).join(' '), t('idiomas', 'languages')),
         cell(p.clips.length, t('clips de audio', 'audio clips')), cell(p.texts.length, t('textos', 'texts')), cell(Math.round(me.edit / 1048576) + ' MB', t('imágenes en edición', 'images in editing')), cell(t(({ free: 'Libre', page: 'Página', webtoon: 'Webtoon' })[p.mode || 'free'], ({ free: 'Free', page: 'Page', webtoon: 'Webtoon' })[p.mode || 'free']), t('modo', 'mode')))),
-      h('div', { class: 'box' }, h('p', { class: 'cap' }, t('No hay nada seleccionado. Elige un plano, una capa, un texto o un clip para ver sus propiedades aquí. Pulsa Esc para volver a este resumen.', 'Nothing is selected. Pick a shot, layer, text or clip to see its properties here. Press Esc to come back to this summary.')),
-        h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, h('button', { class: 'btn btn-s btn-sm', type: 'button', onClick: () => selectShot(S.si, false) }, t('Seleccionar el plano actual', 'Select the current shot')), h('button', { class: 'btn btn-s btn-sm', type: 'button', onClick: () => { setWs('montaje'); S.tab.montaje = 'proyecto'; renderRail(); renderPanels(); } }, t('Formato y parallax', 'Format and parallax')), h('button', { class: 'btn btn-s btn-sm', type: 'button', onClick: () => MC.openPrefs() }, t('Preferencias', 'Preferences'))))];
+      h('div', { class: 'box' }, h('p', { class: 'cap' }, p.tl === 'free' ? t('No hay nada seleccionado. Pulsa un clip en la línea de tiempo o en el visor para ver sus propiedades aquí.', 'Nothing is selected. Click a clip on the timeline or in the viewer to see its properties here.') : t('No hay nada seleccionado. Elige un plano, una capa, un texto o un clip para ver sus propiedades aquí. Pulsa Esc para volver a este resumen.', 'Nothing is selected. Pick a shot, layer, text or clip to see its properties here. Press Esc to come back to this summary.')),
+        h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, p.tl === 'free' ? null : h('button', { class: 'btn btn-s btn-sm', type: 'button', onClick: () => selectShot(S.si, false) }, t('Seleccionar el plano actual', 'Select the current shot')), h('button', { class: 'btn btn-s btn-sm', type: 'button', onClick: () => { setWs('montaje'); S.tab.montaje = 'proyecto'; renderRail(); renderPanels(); } }, t('Formato y parallax', 'Format and parallax')), h('button', { class: 'btn btn-s btn-sm', type: 'button', onClick: () => MC.openPrefs() }, t('Preferencias', 'Preferences'))))];
     }
     const selection = () => {
       const k = S.selKind, sh = shot();
@@ -2144,11 +2238,11 @@
       if (k === 'fx' && S.fxsel && sh.fx.find((f) => f.id === S.fxsel)) return 'fx';
       if (k === 'panel' && S.pn && sh.page && sh.page.panels.find((q) => q.id === S.pn)) return 'panel';
       if (k === 'stop' && S.sp && sh.webtoon && sh.webtoon.stops.find((q) => q.id === S.sp)) return 'stop';
-      return k === 'shot' || k === 'layer' || k === 'text' || k === 'clip' || k === 'fx' || k === 'panel' || k === 'stop' || k === 'overlay' || k === 'multi' || k === 'marker' || k === 'subs' ? 'shot' : 'project';
+      return k === 'shot' || k === 'layer' || k === 'text' || k === 'clip' || k === 'fx' || k === 'panel' || k === 'stop' || k === 'overlay' || k === 'multi' || k === 'marker' || k === 'subs' ? (S.project.tl === 'free' && !S.xs ? 'project' : 'shot') : 'project'; /* por pistas no hay plano que enseñar: el base es interno */
     };
     function crumbs(kind) {
       const p = S.project, sh = shot(), parts = [[t('Proyecto', 'Project'), () => { clearSel(); }]];
-      if (kind !== 'project') parts.push([sh.name, () => { S.selKind = 'shot'; S.li = -1; S.tx = null; S.cl = null; S.fxsel = null; renderPanels(); renderLayers(); }]);
+      if (kind !== 'project' && !(p.tl === 'free' && !S.xs)) parts.push([sh.name, () => { S.selKind = 'shot'; S.li = -1; S.tx = null; S.cl = null; S.fxsel = null; renderPanels(); renderLayers(); }]);
       const leaf = { layer: layer() && layer().name, text: S.tx && txById(S.tx) && (MC.textOf(txById(S.tx), p) || t('Texto', 'Text')).slice(0, 18), clip: S.cl && clipById(S.cl) && clipById(S.cl).name, overlay: S.ov && ovById(S.ov) && ovById(S.ov).name, subs: S.sb && subById(S.sb) && subById(S.sb).name, multi: S.multi.length + t(' elementos', ' items'), marker: S.mk && mkById(S.mk) && (mkById(S.mk).text || (mkById(S.mk).kind === 'beat' ? t('Pulso', 'Beat') : t('Marcador', 'Marker'))), fx: S.fxsel && sh.fx.find((f) => f.id === S.fxsel) && MC.fxName(sh.fx.find((f) => f.id === S.fxsel).type), panel: t('Viñeta', 'Panel'), stop: t('Pausa', 'Pause') }[kind];
       if (leaf) parts.push([leaf, null]);
       const box = h('div', { class: 'crumbs', 'aria-label': t('Ruta de la selección', 'Selection path') });
@@ -2162,7 +2256,7 @@
       layer: [['basic', ['Básico', 'Basic'], ['capa']], ['anim', ['Animación', 'Animation'], ['capa_anim', 'capa_rig', 'capa_kf']], ['time', ['Tiempo y gestos', 'Timing and gestures'], ['capa_time']], ['d3', ['3D y pivote', '3D and pivot'], ['capa_3d', 'capa_pivot']], ['px', ['Parallax', 'Parallax'], ['capa_px']], ['crop', ['Recorte', 'Crop'], ['capa_crop']], ['look', ['Aspecto', 'Look'], ['capa_look']]],
       text: [['basic', ['Texto', 'Text'], ['texto']], ['anim', ['Animación', 'Animation'], ['texto_kf']]],
       clip: [['basic', ['Básico', 'Basic'], ['audio']], ['vol', ['Volumen y fundidos', 'Volume and fades'], ['audio_vol']]],
-      overlay: [['basic', ['Básico', 'Basic'], ['overlay']], ['anim', ['Animación', 'Animation'], ['overlay_anim', 'overlay_kf']], ['d3', ['3D', '3D'], ['overlay_3d']], ['crop', ['Recorte', 'Crop'], ['overlay_crop']], ['look', ['Aspecto', 'Look'], ['overlay_look']]],
+      overlay: [['basic', ['Básico', 'Basic'], ['overlay']], ['px', ['Movimiento', 'Movement'], ['overlay_px']], ['anim', ['Animación', 'Animation'], ['overlay_anim', 'overlay_kf']], ['d3', ['3D', '3D'], ['overlay_3d']], ['crop', ['Recorte', 'Crop'], ['overlay_crop']], ['look', ['Aspecto', 'Look'], ['overlay_look']]],
     };
     S.autoKf = MC.store.get('autokf', '') === '1';
     S.alignOn = MC.store.get('alignon', '1') !== '0';
@@ -2203,7 +2297,7 @@
       const kind = selection(), top = el.inspBody.scrollTop, sh = shot();
       const pick = { project: () => summaryPanel().map((n) => n), shot: () => [DP.plano].concat(S.si > 0 ? [DP.transicion] : [], [DP.vineta], sh.page ? [DP.pagina] : sh.webtoon ? [DP.tira] : [DP.camara, DP.tray]).filter(Boolean).map(secDom),
         layer: () => [secDom(DP.capa), secDom(DP.capa_anim), secDom(DP.capa_rig), secDom(DP.capa_3d), secDom(DP.capa_look), secDom(DP.capa_time), secDom(DP.capa_pivot), secDom(DP.capa_crop), secDom(DP.capa_kf)], text: () => (DP.texto ? [secDom(DP.texto)].concat(DP.texto_kf ? [secDom(DP.texto_kf)] : []) : []), clip: () => (DP.audio ? [secDom(DP.audio)] : []), overlay: () => [secDom(DP.overlay), secDom(DP.overlay_anim), secDom(DP.overlay_3d), secDom(DP.overlay_look), secDom(DP.overlay_crop), secDom(DP.overlay_kf)], multi: () => [secDom(DP.multi)], marker: () => [secDom(DP.marker)], subs: () => [secDom(DP.subs)], fx: () => [secDom(DP.efecto)], panel: () => [secDom(DP.pagina_sel)], stop: () => [secDom(DP.tira_sel)] };
-      el.propsTitle.textContent = { project: t('Resumen', 'Summary'), shot: S.project.tl === 'free' && S.xs ? t('Propiedades de la capa agrupada', 'Grouped layer properties') : t('Propiedades del plano', 'Shot properties'), layer: t('Propiedades de la capa', 'Layer properties'), text: t('Propiedades del texto', 'Text properties'), clip: t('Propiedades del audio', 'Audio properties'), overlay: t('Propiedades de la superposición', 'Overlay properties'), multi: t('Selección múltiple', 'Multiple selection'), marker: t('Marcador', 'Marker'), subs: t('Subtítulos', 'Subtitles'), fx: t('Propiedades del efecto', 'Effect properties'), panel: t('Propiedades de la viñeta', 'Panel properties'), stop: t('Propiedades de la pausa', 'Pause properties') }[kind];
+      el.propsTitle.textContent = { project: t('Resumen', 'Summary'), shot: S.project.tl === 'free' && S.xs ? t('Propiedades de la capa agrupada', 'Grouped layer properties') : t('Propiedades del plano', 'Shot properties'), layer: t('Propiedades de la capa', 'Layer properties'), text: t('Propiedades del texto', 'Text properties'), clip: t('Propiedades del audio', 'Audio properties'), overlay: S.project.tl === 'free' ? t('Propiedades del clip', 'Clip properties') : t('Propiedades de la superposición', 'Overlay properties'), multi: t('Selección múltiple', 'Multiple selection'), marker: t('Marcador', 'Marker'), subs: t('Subtítulos', 'Subtitles'), fx: t('Propiedades del efecto', 'Effect properties'), panel: t('Propiedades de la viñeta', 'Panel properties'), stop: t('Propiedades de la pausa', 'Pause properties') }[kind];
       { const KH = { project: 'proyecto', shot: 'plano', layer: 'capa', text: 'texto', clip: 'audio', overlay: 'overlay', fx: 'efecto', panel: 'pagina', stop: 'tira', subs: 'subs' };
         if (MC.helpClose) MC.helpClose();
         MC.clear(el.leftHelp); if (tab && MC.HELP.has(tab)) el.leftHelp.append(MC.helpBtn(tab));
@@ -2226,7 +2320,7 @@
       const off = (k) => { if (k === 'sim') { S.sim = null; buildSim(); } else S[k] = false; renderVbar(); S.dirty = true; };
       const chk = (key, label, disabled) => h('label', null, h('input', { type: 'checkbox', checked: !!S[key], disabled: !!disabled, onChange: (e) => { S[key] = e.target.checked; renderVbar(); S.dirty = true; } }), label);
       MC.put(MC.clear(el.vbar),
-        MC.ui.seg([{ v: 'out', l: t('Salida', 'Output') }, { v: edit, l: edit === 'page' ? t('Página', 'Page') : edit === 'strip' ? t('Tira', 'Strip') : t('Cámara', 'Camera') }].concat(edit === 'cam' ? [{ v: 'depth', l: t('Profundidad', 'Depth') }] : []), S.view === 'out' || S.view === 'depth' ? S.view : edit, (v) => { S.view = v; if (v !== 'out') togglePlay(false); renderVbar(); buildSim(); fit(); }, t('Vista', 'View')),
+        S.project.tl === 'free' && !S.xs ? null : MC.ui.seg([{ v: 'out', l: t('Salida', 'Output') }, { v: edit, l: edit === 'page' ? t('Página', 'Page') : edit === 'strip' ? t('Tira', 'Strip') : t('Cámara', 'Camera') }].concat(edit === 'cam' ? [{ v: 'depth', l: t('Profundidad', 'Depth') }] : []), S.view === 'out' || S.view === 'depth' ? S.view : edit, (v) => { S.view = v; if (v !== 'out') togglePlay(false); renderVbar(); buildSim(); fit(); }, t('Vista', 'View')),
         S.view === 'depth' ? MC.ui.seg([{ v: 'f', l: t('Frontal', 'Front') }, { v: 'iso', l: '45°' }, { v: 'side', l: t('Lado', 'Side') }, { v: 'top', l: t('Arriba', 'Top') }], S.v3.pose || 'iso', (v) => { S.v3.pose = v; Object.assign(S.v3, { f: { yaw: 0, pitch: 0 }, iso: { yaw: 38, pitch: 18 }, side: { yaw: 90, pitch: 0 }, top: { yaw: 0, pitch: 78 } }[v]); S.dirty = true; renderVbar(); }, t('Punto de vista 3D', '3D viewpoint')) : null,
         S.view === 'cam' && !(sh && sh.camera.path && sh.camera.path.custom) ? MC.ui.seg([{ v: 'from', l: t('Inicio', 'Start') }, { v: 'to', l: t('Fin', 'End') }], S.kf, (v) => { S.kf = v; S.dirty = true; renderInspector(); }, t('Fotograma clave', 'Keyframe')) : null,
         S.view === 'page' ? h('button', { class: 'btn btn-g btn-sm', type: 'button', 'aria-pressed': String(S.ptool === 'poly'), title: t('Dibujar una viñeta con vértices libres: un clic por vértice, Intro o clic en el primero para cerrar', 'Draw a free-vertex panel: one click per vertex, Enter or click the first to close'), onClick: () => { S.ptool = S.ptool === 'poly' ? 'rect' : 'poly'; S.poly = null; renderVbar(); S.dirty = true; } }, t('Polígono', 'Polygon')) : null,
@@ -2238,7 +2332,7 @@
           h('button', { class: 'btn btn-g btn-ic', type: 'button', title: t('Acercar el visor (Ctrl + rueda). Para moverte: rueda del ratón pulsada o Alt + arrastrar', 'Zoom the viewer in (Ctrl + wheel). To pan: middle mouse button or Alt + drag'), 'aria-label': t('Acercar el visor', 'Zoom the viewer in'), onClick: () => setViewZoom(S.vz.z * 1.25) }, MC.icon('plus', 14))),
         S.view === 'out' ? h('button', { class: 'btn btn-sm recbtn', type: 'button', 'aria-pressed': String(!!S.autoKf), title: t('Grabar fotogramas: con esto activado, todo lo que muevas, escales o gires en el visor (o con los deslizadores) crea fotogramas clave en el instante del cabezal. Si un elemento ya tiene fotogramas clave, se crean aunque esté apagado.', 'Record keyframes: when on, everything you move, scale or rotate in the viewer (or with the sliders) creates keyframes at the playhead. If an element already has keyframes, they are created even when this is off.'),
           onClick: () => { S.autoKf = !S.autoKf; MC.store.set('autokf', S.autoKf ? '1' : ''); renderVbar(); MC.announce(S.autoKf ? t('Grabando fotogramas clave', 'Recording keyframes') : t('Grabación apagada', 'Recording off')); if (S.autoKf) MC.toast(t('Grabando: mueve el cabezal y cambia posición, escala o giro; cada cambio crea un fotograma clave.', 'Recording: move the playhead and change position, scale or rotation; every change creates a keyframe.'), { ms: 6000 }); } }, h('i', { class: 'recdot', 'aria-hidden': 'true' }), t('Grabar fotogramas', 'Record keyframes')) : null,
-        S.view === 'out' ? h('span', { class: 'vwrap' }, h('button', { class: 'btn btn-g btn-sm', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': String(!!S.ovMenu), title: t('Guías, zonas seguras, huecos y simulador', 'Guides, safe zones, gaps and simulator'), onClick: () => { S.ovMenu = !S.ovMenu; renderVbar(); if (S.ovMenu) setTimeout(() => { const f = el.vbar.querySelector('.tmenu input'); if (f) f.focus(); }, 0); } }, MC.icon('layersx', 14), t('Superposiciones', 'Overlays')),
+        S.view === 'out' ? h('span', { class: 'vwrap' }, h('button', { class: 'btn btn-g btn-sm', type: 'button', 'aria-haspopup': 'menu', 'aria-expanded': String(!!S.ovMenu), title: t('Guías, zonas seguras, huecos y simulador', 'Guides, safe zones, gaps and simulator'), onClick: () => { S.ovMenu = !S.ovMenu; renderVbar(); if (S.ovMenu) setTimeout(() => { const f = el.vbar.querySelector('.tmenu input'); if (f) f.focus(); }, 0); } }, MC.icon('layersx', 14), t('Ayudas', 'Helpers')),
           S.ovMenu ? h('div', { class: 'tmenu', role: 'menu', onKeydown: (e) => { if (e.key === 'Escape') { S.ovMenu = false; renderVbar(); } } },
             h('label', null, h('input', { type: 'checkbox', checked: S.alignOn, onChange: (e) => { S.alignOn = e.target.checked; MC.store.set('alignon', S.alignOn ? '1' : '0'); renderVbar(); } }), t('Alineación automática (Alt la desactiva)', 'Auto alignment (Alt turns it off)')),
             chk('guides', t('Guías (tercios y margen)', 'Guides (thirds and margin)')), chk('safe', t('Zonas seguras de redes', 'Social safe zones'), !portrait), chk('holes', t('Marcar huecos en rojo', 'Mark gaps in red')), chk('rulers', t('Reglas (en píxeles)', 'Rulers (in pixels)')),
@@ -2843,11 +2937,12 @@
             } else if (S.tx) { S.tx = null; renderInspector(); renderTimeline(); S.dirty = true; }
           }
           if (!drag) {
-            for (const it of ovAct.slice().reverse()) {
-              if (it.locked) continue;
-              const a = MC.assets.get(it.assetId); if (!a) continue;
-              const b = MC.overlayBox(it, a, o, S.time), [lx, ly] = ovLocal(b, fx, fy);
-              if (Math.abs(lx) <= b.w / 2 && Math.abs(ly) <= b.h / 2) { S.ov = it.id; S.tx = null; S.cl = null; S.li = -1; drag = { m: 'ovmove', it, p0: p, x0: it.x || 0, y0: it.y || 0 }; renderInspector(); renderLayers(); renderTimeline(); S.dirty = true; break; }
+            /* se elige lo que se ve bajo el puntero: la zona transparente de un recorte no roba el clic a lo que hay detrás. Si ahí no hay nada pintado, sigue el clip que ya estaba elegido */
+            const inBox = (it) => { const a = MC.assets.get(it.assetId); if (!a || it.locked) return null; const b = MC.overlayBox(it, a, o, S.time), [lx, ly] = ovLocal(b, fx, fy); return Math.abs(lx) <= b.w / 2 && Math.abs(ly) <= b.h / 2 ? { a, u: lx / b.w + 0.5, v: ly / b.h + 0.5 } : null; };
+            const cand = ovAct.slice().reverse().filter((it) => { const q = inBox(it); return q && MC.apx.solidAt(q.a, it.flip ? 1 - q.u : q.u, q.v); });
+            if (!cand.length && ovSel && ovAct.includes(ovSel) && inBox(ovSel)) cand.push(ovSel);
+            for (const it of cand) {
+              { S.ov = it.id; S.tx = null; S.cl = null; S.li = -1; drag = { m: 'ovmove', it, p0: p, x0: it.x || 0, y0: it.y || 0 }; renderInspector(); renderLayers(); renderTimeline(); S.dirty = true; break; }
             }
           }
           if (!drag && layer() && !layer().locked) {
@@ -3176,11 +3271,8 @@
       const labelOf = (k) => {
         if (free && /^o\d+$/.test(k)) { const i = +k.slice(1), sel = curVt() === i; return h('div', { class: 'trl ot vt' + (sel ? ' sel' : ''), 'data-k': k, onClick: () => { S.vt = i; el.tlLabels.querySelectorAll('.vt').forEach((n) => n.classList.toggle('sel', n.dataset.k === k)); } },
           h('span', { title: t('Doble clic para renombrar · clic para elegir esta pista', 'Double-click to rename · click to pick this track'), onDblclick: () => { const v = prompt(t('Nombre de la pista', 'Track name'), ots[i].name); if (v && v.trim()) { ots[i].name = v.trim(); commit(); } } }, ots[i].name),
-          h('span', { class: 'trb' }, ovBtn(i),
-            h('button', { class: 'btn btn-g', type: 'button', title: t('Añadir un texto en esta pista', 'Add a text on this track'), 'aria-label': t('Añadir un texto en ', 'Add a text on ') + ots[i].name, onClick: (e) => { e.stopPropagation(); S.vt = i; addText('box'); } }, MC.icon('text', 13)),
-            h('button', { class: 'btn btn-g', type: 'button', title: t('Añadir una capa agrupada en esta pista', 'Add a grouped layer on this track'), 'aria-label': t('Añadir una capa agrupada en ', 'Add a grouped layer on ') + ots[i].name, onClick: (e) => { e.stopPropagation(); openAssetPicker({ title: t('Capa agrupada: elige imágenes', 'Grouped layer: choose images'), onPick: (ids) => addXShots(ids, i, S.time) }); } }, MC.icon('layersx', 13)),
-            h('button', { class: 'btn btn-g', type: 'button', title: t('Añadir una capa de ajuste (sus efectos afectan a lo de debajo)', 'Add an adjustment layer (its effects affect what is below)'), 'aria-label': t('Añadir una capa de ajuste en ', 'Add an adjustment layer on ') + ots[i].name, onClick: (e) => { e.stopPropagation(); addAdjustment(i); } }, MC.icon('sliders', 13)),
-            eyeBtn(i), ots.length > 1 && !p.overlays.some((o) => o.track === i) && !p.xshots.some((x) => (x.xtrack || 0) === i) && !p.texts.some((x) => x.kind !== 'sub' && (x.track || 0) === i) ? delBtn(i) : null)); }
+          h('span', { class: 'trb' },
+            h('button', { class: 'btn btn-g', type: 'button', 'data-tradd': i, 'aria-haspopup': 'menu', title: t('Añadir a esta pista…', 'Add to this track…'), 'aria-label': t('Añadir a la pista ', 'Add to track ') + ots[i].name, onClick: (e) => { e.stopPropagation(); trackAddMenu(e.currentTarget, i); } }, MC.icon('plus', 15)), eyeBtn(i))); }
         if (/^o\d+$/.test(k)) { const i = +k.slice(1); return h('div', { class: 'trl ot', 'data-k': k }, h('span', { title: t('Doble clic para renombrar', 'Double-click to rename'), onDblclick: () => { const v = prompt(t('Nombre de la pista', 'Track name'), ots[i].name); if (v && v.trim()) { ots[i].name = v.trim(); commit(); } } }, ots[i].name),
           h('span', { class: 'trb' }, ovBtn(i), eyeBtn(i), ots.length > 1 && !p.overlays.some((o) => o.track === i) ? delBtn(i) : null)); }
         if (/^x\d+$/.test(k)) { const i = +k.slice(1); return h('div', { class: 'trl xt', 'data-k': k }, h('span', { title: t('Planos que se ven a la vez que el principal', 'Shots shown at the same time as the main one') }, xts[i].name),
@@ -3188,7 +3280,7 @@
             h('button', { class: 'btn btn-g', type: 'button', 'aria-pressed': String(xts[i].visible !== false), title: t('Mostrar u ocultar la pista', 'Show or hide the track'), 'aria-label': t('Mostrar u ocultar ', 'Show or hide ') + xts[i].name, onClick: () => { xts[i].visible = xts[i].visible === false; commit(); } }, MC.icon(xts[i].visible === false ? 'eyeoff' : 'eye', 13)),
             xts.length > 1 && !p.xshots.some((x) => (x.xtrack || 0) === i) ? h('button', { class: 'btn btn-g', type: 'button', 'aria-label': t('Quitar ', 'Remove ') + xts[i].name, onClick: () => { p.xshots.forEach((x) => { if ((x.xtrack || 0) > i) x.xtrack--; }); xts.splice(i, 1); commit(); } }, MC.icon('trash', 13)) : null)); }
         if (k === 'kf') {
-          const lab = h('div', { class: 'trl kfl' + (S.kfAdv ? ' adv' : ''), 'data-k': k }, h('span', { class: 'kfhead' }, t('Fotogramas clave', 'Keyframes'), h('button', { class: 'btn btn-g kfadv', type: 'button', 'aria-pressed': String(S.kfAdv), title: t('Vista avanzada: una fila por propiedad (posición, escala, giro…)', 'Advanced view: one row per property (position, scale, rotation…)'), 'aria-label': t('Vista avanzada de fotogramas clave', 'Advanced keyframe view'), onClick: kfAdvToggle }, S.kfAdv ? t('Simple', 'Simple') : t('Avanzada', 'Advanced'))));
+          const lab = h('div', { class: 'trl kfl' + (S.kfAdv ? ' adv' : ''), 'data-k': k }, h('span', { class: 'kfhead' }, t('Fotogramas clave', 'Keyframes'), h('button', { class: 'btn btn-g kfadv', type: 'button', 'aria-pressed': String(S.kfAdv), title: t('Vista avanzada: una fila por propiedad (posición, escala, giro…)', 'Advanced view: one row per property (position, scale, rotation…)'), 'aria-label': t('Vista avanzada de fotogramas clave', 'Advanced keyframe view'), onClick: kfAdvToggle }, S.kfAdv ? t('Simple', 'Simple') : t('Detalle', 'Detail'))));
           if (S.kfAdv && kft) kfAdvProps(kft.it).forEach((pr, i) => lab.append(h('span', { class: 'kfpl' + (S.kfprop === pr ? ' on' : ''), style: { top: 26 + i * KFROW + 'px' }, onClick: () => { S.kfprop = S.kfprop === pr ? null : pr; renderTimeline(); } }, kfPropName(pr))));
           if (S.kfAdv && kft) lab.style.setProperty('height', 26 + kfAdvProps(kft.it).length * KFROW + 'px', 'important');
           return lab;
@@ -3196,7 +3288,7 @@
         if (k === 'fxr') return h('div', { class: 'trl', 'data-k': k }, h('span', null, t('Efectos', 'Effects')));
         if (k === 'subs') return h('div', { class: 'trl', 'data-k': k }, h('span', null, t('Subtítulos', 'Subtitles')), h('span', { class: 'trb' }, h('button', { class: 'btn btn-g', type: 'button', title: t('Nuevo subtítulo', 'New subtitle'), 'aria-label': t('Nuevo subtítulo', 'New subtitle'), onClick: () => newSubLayer(false) }, MC.icon('plus', 13))));
         const ix = ['shots', 'text', 'voz', 'sfx', 'musica'].indexOf(k), tr = TRACKS[ix];
-        return h('div', { class: 'trl', 'data-k': k }, h('span', null, t(tr.es, tr.en)),
+        return h('div', { class: 'trl', 'data-k': k }, h('span', null, free ? t(tr.es, tr.en).slice(4) : t(tr.es, tr.en)),
           ix >= 2 ? h('span', { class: 'trb' }, addBtn(AU[ix - 2]), ix === 2 ? h('button', { class: 'btn btn-g', type: 'button', title: t('Grabar locución', 'Record voice-over'), 'aria-label': t('Grabar locución', 'Record voice-over'), onClick: recordVoice }, MC.icon('mic', 13)) : null) : null);
       };
       MC.put(MC.clear(el.tlLabels), h('div', { class: 'rs' }, tracksBtn()), KEYS.map((k) => decorateLabel(labelOf(k), k)));
@@ -3226,7 +3318,7 @@
         if (k === 'fxr') { R.fxr = h('div', { class: 'tl-track' + (p.shots.some((q) => q.fx && q.fx.length) ? '' : ' off'), 'data-k': 'fxr', 'data-hint': t('Los efectos de cada plano (temblor, lluvia, niebla…) aparecen aquí', 'Each shot’s effects (shake, rain, fog…) show up here') }); el.tlContent.append(R.fxr); return; }
         if (k === 'kf') { R.kf = h('div', { class: 'tl-track kft' + (S.kfAdv ? ' adv' : ''), 'data-k': 'kf', 'data-hint': '' }); if (S.kfAdv && kft) { const ps = kfAdvProps(kft.it); R.kf.style.setProperty('height', 26 + ps.length * KFROW + 'px', 'important'); ps.forEach((pr, i) => R.kf.append(h('div', { class: 'kfrow' + (S.kfprop === pr ? ' on' : ''), 'data-kp': pr, style: { top: 26 + i * KFROW + 'px' } }))); } el.tlContent.append(R.kf); return; }
         R[k] = h('div', { class: 'tl-track' + (ov ? ' ovt' : '') + ((audio && !p.clips.some((c) => c.track === k)) || (ov && !p.overlays.some((o) => o.track === +k.slice(1)) && !(free && (p.xshots.some((x) => (x.xtrack || 0) === +k.slice(1)) || p.texts.some((x) => x.kind !== 'sub' && (x.track || 0) === +k.slice(1))))) ? ' off' : ''), 'data-k': k,
-          'data-hint': ov ? (free ? t('Arrastra aquí imágenes, vídeos o capas agrupadas, o usa los botones de la izquierda', 'Drop images, videos or grouped layers here, or use the buttons on the left') : t('Pulsa + para añadir una imagen o un vídeo por encima de la ilustración', 'Press + to add an image or video above the artwork')) : t('Importa o graba audio con los botones de la izquierda', 'Import or record audio with the buttons on the left') });
+          'data-hint': ov ? (free ? t('Arrastra aquí imágenes o vídeos, o pulsa +', 'Drop images or videos here, or press +') : t('Pulsa + para añadir una imagen o un vídeo por encima de la ilustración', 'Press + to add an image or video above the artwork')) : t('Importa o graba audio con los botones de la izquierda', 'Import or record audio with the buttons on the left') });
         el.tlContent.append(R[k]);
       });
       KEYS.forEach((k) => { if (k === 'kf') return; const f = trackFold(k), off = trackOff(k); [R[k], el.tlLabels.querySelector('[data-k="' + k + '"]')].forEach((n) => { if (n) { n.dataset.fold = f ? '1' : '0'; n.dataset.off = off ? '1' : '0'; } }); });
@@ -3456,7 +3548,7 @@
         const el2 = h('div', { class: 'clip ov' + (it.kind === 'video' ? ' vid' : '') + (it.id === S.ov ? ' on' : '') + (vis ? '' : ' hid'), 'data-o': it.id, role: 'button', tabindex: '0', title: it.name, 'aria-label': it.name + ', ' + MC.fmtTime(it.start) + ', ' + it.dur.toFixed(1) + ' s', 'aria-pressed': String(it.id === S.ov),
           style: a && a.thumb ? { backgroundImage: 'url(' + a.thumb + ')' } : null,
           onKeydown: (e) => { if (e.key === 'Enter') { S.ov = it.id; S.cl = null; S.tx = null; S.li = -1; commit(); } else if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) { e.preventDefault(); it.start = Math.max(0, Math.round((it.start + (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 1 : 0.1)) * 100) / 100); syncOvAudio(it); commit(); setTimeout(() => { const n = el.tlContent.querySelector('.clip[data-o="' + it.id + '"]'); if (n) n.focus(); }, 0); } } },
-          h('span', null, it.name), h('div', { class: 'rz', 'aria-label': t('Cambiar duración', 'Change length') }));
+          h('span', null, it.name), free ? pxBadge(it) : null, h('div', { class: 'rz', 'aria-label': t('Cambiar duración', 'Change length') }));
         const rz = el2.querySelector('.rz');
         el2.addEventListener('pointerdown', (e) => {
           if (e.target === rz) return;
@@ -3553,6 +3645,7 @@
         commit(); return;
       }
       if (/^x\d+$/.test(key) && imgs.length) { if (info.xclip) { selectXs(info.xclip.dataset.xs, false); await assetsToLayers(imgs.map((q) => q.id), null); return; } await addXShots(imgs.map((q) => q.id), +key.slice(1), info.time); return; }
+      if (p.tl === 'free' && imgs.length) { const tk = /^o\d+$/.test(key) ? +key.slice(1) : null; await addClips(imgs, { time: snapT(info.time), track: tk, exact: tk != null && imgs.length === 1 }); return; }
       if (/^o\d+$/.test(key) && imgs.length) { let at = info.time; for (const q of imgs) { const a = await MC.assets.load(q.id); if (!a) continue; const it = MC.newOverlay(a, { track: +key.slice(1), start: at, dur: 4 }); it.scale = 0.6; if (!a.video) it.dur = Math.max(1, Math.min(MC.totalTime(p) - at, 6)) || 4; p.overlays.push(it); S.ov = it.id; S.cl = null; S.tx = null; S.li = -1; at += it.dur; } commit(); return; }
       if (key === 'shots' && imgs.length && info.bar && e.target.closest('.lseg')) { /* sobre un tramo de una capa: reemplaza su ilustración */
         const si = +info.bar.dataset.si, li = +info.bar.dataset.li, k = +e.target.closest('.lseg').dataset.r; selectShot(si, false); const l = S.project.shots[si].layers[li]; S.li = li; S.sg = k;
@@ -3651,7 +3744,7 @@
         S.li = sh.layers.length - 1; commit(); checkMemory(); MC.toast(t('Ilustración añadida por encima de la viñeta', 'Artwork added above the panel'));
       } catch (err) { MC.toast(t('No se pudo leer esa imagen.', 'Could not read that image.')); }
     } });
-    const fileOv = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,video/*,.mp4,.m4v,.mov,.webm', multiple: true, hidden: true, id: 'f-ov', onChange: (e) => { addOverlays([...e.target.files], +fileOv.dataset.track || 0); e.target.value = ''; } });
+    const fileOv = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,video/*,.mp4,.m4v,.mov,.webm', multiple: true, hidden: true, id: 'f-ov', onChange: (e) => { addOverlays([...e.target.files], fileOv.dataset.track === 'auto' ? null : +fileOv.dataset.track || 0); e.target.value = ''; } });
     const fileLayers = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/svg+xml,.svg,.zip,video/*,.mp4,.m4v,.mov,.webm,.psd,.pdf,audio/*', multiple: true, hidden: true, id: 'f-layers', onChange: (e) => { importFiles(e.target.files, 'layers'); e.target.value = ''; } });
     const fileShots = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/svg+xml,.svg,.zip,video/*,.mp4,.m4v,.mov,.webm,.psd,.pdf', multiple: true, hidden: true, id: 'f-shots', onChange: (e) => { importFiles(e.target.files, 'shots'); e.target.value = ''; } });
     const fileAudio = h('input', { type: 'file', accept: 'audio/*,.wav,.mp3,.m4a,.ogg', multiple: true, hidden: true, id: 'f-audio', onChange: (e) => { importAudio([...e.target.files], fileAudio.dataset.track || 'auto'); e.target.value = ''; } });
@@ -3661,7 +3754,7 @@
     el.vbar = h('div', { class: 'vbar', role: 'toolbar', 'aria-label': t('Herramientas del visor', 'Viewer tools') });
     el.canvas = h('canvas', { 'aria-label': t('Visor del plano', 'Shot viewer'), tabindex: '0', role: 'application', 'aria-describedby': 'mc-vhint' });
     el.empty = h('div', { class: 'drop' }, h('div', { class: 'in' }, MC.icon('image', 28),
-      h('div', null, S.project.tl === 'free' ? t('Arrastra aquí imágenes o vídeos: caen en la pista elegida. También puedes añadir texto o una capa agrupada desde la línea de tiempo.', 'Drag images or videos here: they land on the picked track. You can also add text or a grouped layer from the timeline.') : S.project.mode === 'page' ? t('Arrastra aquí tus páginas (PNG, JPEG, WebP, PSD o PDF). Se detectan las viñetas.', 'Drag your pages here (PNG, JPEG, WebP, PSD or PDF). Panels are detected.') : S.project.mode === 'webtoon' ? t('Arrastra aquí tu tira vertical, o varias imágenes para apilarlas.', 'Drag your vertical strip here, or several images to stack them.') : t('Arrastra aquí tus ilustraciones. Cada archivo será una capa.', 'Drag your artwork here. Each file becomes a layer.')),
+      h('div', null, S.project.tl === 'free' ? t('Arrastra aquí todas las capas de tu escena a la vez. Se ordenan de lejos a cerca y se mueven solas.', 'Drag all the layers of your scene here at once. They are ordered from far to near and move by themselves.') : S.project.mode === 'page' ? t('Arrastra aquí tus páginas (PNG, JPEG, WebP, PSD o PDF). Se detectan las viñetas.', 'Drag your pages here (PNG, JPEG, WebP, PSD or PDF). Panels are detected.') : S.project.mode === 'webtoon' ? t('Arrastra aquí tu tira vertical, o varias imágenes para apilarlas.', 'Drag your vertical strip here, or several images to stack them.') : t('Arrastra aquí tus ilustraciones. Cada archivo será una capa.', 'Drag your artwork here. Each file becomes a layer.')),
       h('button', { class: 'btn btn-p', type: 'button', onClick: () => fileLayers.click() }, MC.icon('upload', 15), t('Importar', 'Import'))));
     el.sim = h('div', { class: 'sim', hidden: true, 'aria-hidden': 'true' });
     el.hovTag = h('div', { class: 'hovtag', hidden: true, role: 'status' });
@@ -3669,7 +3762,7 @@
     el.play = h('button', { class: 'play', type: 'button', onClick: () => togglePlay() });
     el.loop = h('button', { class: 'btn btn-g btn-ic', type: 'button', title: t('Repetir', 'Loop'), 'aria-label': t('Repetir', 'Loop'), onClick: () => { S.loop = !S.loop; updateTransport(); } }, MC.icon('loop'));
     el.time = h('div', { class: 'num' });
-    el.tlTime = h('span', { class: 'num' });
+    el.tlTime = h('span', { class: 'num tltime' });
     el.tlLabels = h('div', { class: 'tl-labels' });
     el.tlContent = h('div', { class: 'tl-content' });
 
@@ -3852,7 +3945,7 @@
         if (T.linked) { MC.toast(t('Este texto sigue a un clip de audio: divide el clip.', 'This text follows an audio clip: split the clip.')); return false; }
         const b = JSON.parse(JSON.stringify(it)); b.id = MC.uid(); b.start = round2(tm); b.dur = round2(it.start + it.dur - tm); it.dur = round2(tm - it.start); p.texts.push(b); S.tx = b.id;
       } else if (T.k === 'overlay') {
-        const b = Object.assign(JSON.parse(JSON.stringify(it)), { id: MC.uid(), start: round2(tm), dur: round2(it.start + it.dur - tm), offset: (it.offset || 0) + (tm - it.start) * (it.speed || 1), audioClip: null }); it.dur = round2(tm - it.start); p.overlays.push(b); S.ov = b.id;
+        const b = Object.assign(JSON.parse(JSON.stringify(it)), { id: MC.uid(), start: round2(tm), dur: round2(it.start + it.dur - tm), offset: (it.offset || 0) + (tm - it.start) * (it.speed || 1), audioClip: null }); if (p.tl === 'free') MC.apx.split(p, it, b, tm - it.start); it.dur = round2(tm - it.start); p.overlays.push(b); S.ov = b.id;
       } else {
         if (it.page || it.webtoon) { MC.toast(t('Las páginas y tiras no se dividen aquí.', 'Pages and strips cannot be split here.')); return false; }
         const loc = round2(tm - T.start), b = cloneShot(it); b.name = it.name + ' B'; b.transition = Object.assign({}, it.transition, { type: 'cut' }); b.duration = round2(it.duration - loc); it.duration = loc;
@@ -3914,18 +4007,22 @@
       if (!el.tlBar) return;
       const T = tgt(), has = (k) => T && (T.k === k), canFlip = T && (T.k === 'layer' || T.k === 'overlay' || (T.k === 'shot' && T.it.layers && T.it.layers.length)), canCrop = has('layer') || has('overlay'), canKf = !!kfTarget();
       const set = (k, f) => { const b = el.tlBar.querySelector('[data-tb="' + k + '"]'); if (b) f(b); };
+      el.tlBar.dataset.tl = S.project.tl === 'free' ? 'free' : 'classic'; set('px', (b) => b.setAttribute('aria-pressed', String(autoPx())));
       set('undo', (b) => { b.disabled = S.hpos <= 0; }); set('redo', (b) => { b.disabled = S.hpos >= S.hist.length - 1; });
       set('sel', (b) => b.setAttribute('aria-pressed', String(S.tool === 'sel'))); set('blade', (b) => b.setAttribute('aria-pressed', String(S.tool === 'blade')));
       set('snap', (b) => b.setAttribute('aria-pressed', String(!!S.snapOn))); set('fine', (b) => b.setAttribute('aria-pressed', String(!!S.fine))); set('ripple', (b) => b.setAttribute('aria-pressed', String(!!S.ripple)));
       set('flipx', (b) => { b.disabled = !canFlip; }); set('flipy', (b) => { b.disabled = !canFlip; }); set('crop', (b) => { b.disabled = !canCrop; }); set('kf', (b) => { b.disabled = !canKf; }); set('group', (b) => { b.disabled = S.project.tl !== 'free' || !selectedOverlays().length; }); set('ungroup', (b) => { b.disabled = S.project.tl !== 'free' || !(S.xs && xById(S.xs)); });
       set('vzin', (b) => { b.disabled = S.rowK >= 2.59; }); set('vzout', (b) => { b.disabled = S.rowK <= 0.61; });
       set('zoom', (b) => { b.value = String(Math.round(Math.log(S.pps / 6) / Math.log(400 / 6) * 100)); });
-      const lab = el.tlBar.querySelector('[data-tb="target"]'); if (lab) lab.textContent = T ? ({ clip: t('Audio', 'Audio'), text: t('Texto', 'Text'), overlay: t('Superposición', 'Overlay'), layer: t('Capa', 'Layer'), shot: t('Plano', 'Shot') })[T.k] : '';
+      if (el.fitTlBar) setTimeout(el.fitTlBar, 0);
+      const lab = el.tlBar.querySelector('[data-tb="target"]'); if (lab) lab.textContent = T ? ({ clip: t('Audio', 'Audio'), text: t('Texto', 'Text'), overlay: S.project.tl === 'free' ? t('Clip', 'Clip') : t('Superposición', 'Overlay'), layer: t('Capa', 'Layer'), shot: S.project.tl === 'free' ? (S.xs ? t('Grupo', 'Group') : '') : t('Plano', 'Shot') })[T.k] : '';
     }
     /* en pantallas estrechas la barra enseña lo esencial y el resto sale de este menú */
+    /* herramientas del otro tipo de línea de tiempo: no se enseñan */
+    const OTHERTL = { free: ['addshot', 'addx', 'ripple'], classic: ['px', 'group', 'ungroup'] };
     const ESSENTIAL = ['undo', 'redo', 'sel', 'blade', 'split', 'del', 'kf', 'snap', 'more', 'zout', 'zin', 'fit', 'target'];
     function moreTools(btn) {
-      const items = [...el.tlBar.querySelectorAll('[data-tb]')].filter((b) => !ESSENTIAL.includes(b.dataset.tb) && b.dataset.tb !== 'zoom' && !b.hidden)
+      const items = [...el.tlBar.querySelectorAll('[data-tb]')].filter((b) => (el.tlBar.dataset.tight === '0' || document.documentElement.dataset.compact === '1' ? !ESSENTIAL.includes(b.dataset.tb) : !b.offsetParent) && b.dataset.tb !== 'target' && b.dataset.tb !== 'zoom' && !b.hidden && !OTHERTL[S.project.tl === 'free' ? 'free' : 'classic'].includes(b.dataset.tb))
         .map((b) => ({ ic: b.dataset.ic || 'dots', l: (b.getAttribute('aria-label') || b.title || '').split(/[:(,]/)[0].trim(), dis: b.disabled, fn: () => b.click() }));
       const r = btn.getBoundingClientRect(), host = btn.closest('.studio') || studio;
       ctxMenu(host, r.left, r.top, t('Más herramientas', 'More tools'), items, true);
@@ -3945,17 +4042,21 @@
         B('snap', 'magnet', 'Imán: se pega a cortes, marcadores y cabezal (N)', 'Magnet: snaps to cuts, markers and playhead (N)', toggleSnap, { 'aria-pressed': String(!!S.snapOn) }),
         B('ripple', 'ripple', 'Ripple: al cambiar la duración de un plano, lo de detrás lo sigue', 'Ripple: when a shot’s length changes, everything after follows', () => { S.ripple = !S.ripple; MC.store.set('ripple', S.ripple ? '1' : '0'); refreshTlBar(); MC.toast(S.ripple ? t('Ripple activado: lo de detrás sigue al plano', 'Ripple on: later items follow the shot') : t('Ripple desactivado', 'Ripple off')); }, { 'aria-pressed': String(!!S.ripple) }), sep(),
         B('addshot', 'plus', 'Planos desde imágenes', 'Shots from images', () => fileShots.click()),
-        B('addov', 'layersx', 'Añadir una imagen o un vídeo encima de la ilustración, en su propia pista', 'Add an image or video above the artwork, on its own track', () => { fileOv.dataset.track = 0; fileOv.click(); }),
-        B('group', 'layersx', 'Agrupar los clips elegidos en una capa agrupada (línea de tiempo por pistas)', 'Group the picked clips into a grouped layer (by-tracks timeline)', groupSelected), B('ungroup', 'layers', 'Desagrupar la capa agrupada elegida', 'Ungroup the picked grouped layer', ungroupSelected),
+        B('addov', 'image', 'Añadir imágenes o vídeos', 'Add images or videos', () => { fileOv.dataset.track = S.project.tl === 'free' ? 'auto' : 0; fileOv.click(); }),
+        B('px', 'layers', 'Parallax automático: los clips se mueven solos según su pista', 'Automatic parallax: clips move by themselves according to their track', () => { S.project.autoPx = !autoPx(); commit(); refreshTlBar(); MC.toast(autoPx() ? t('Parallax automático activado', 'Automatic parallax on') : t('Parallax automático desactivado: los clips se quedan quietos', 'Automatic parallax off: clips stay still')); }, { 'aria-pressed': 'false' }),
+        B('group', 'layersx', 'Agrupar los clips elegidos (Ctrl+G)', 'Group the picked clips (Ctrl+G)', groupSelected), B('ungroup', 'layers', 'Desagrupar', 'Ungroup', ungroupSelected),
         B('addx', 'film', 'Plano superpuesto: otro plano a la vez que el principal', 'Overlapping shot: another shot at the same time as the main one', () => { if (S.project.xtracks.length < 1) S.project.xtracks.push({ id: MC.uid(), name: t('Planos superpuestos 1', 'Overlapping shots 1'), visible: true }); addXShotFromPicker(); }),
-        B('addtrack', 'layers', 'Añadir otra pista de superposición (hasta 6)', 'Add another overlay track (up to 6)', () => { const o2 = S.project.otracks; if (o2.length >= 6) { MC.toast(t('Máximo 6 pistas de superposición.', 'At most 6 overlay tracks.')); return; } o2.push(MC.newOtrack(o2.length + 1)); commit(); }),
+        B('addtrack', 'plus', 'Añadir otra pista', 'Add another track', () => { if (S.project.tl === 'free') { addTrack(); return; } const o2 = S.project.otracks; if (o2.length >= 6) { MC.toast(t('Máximo 6 pistas de superposición.', 'At most 6 overlay tracks.')); return; } o2.push(MC.newOtrack(o2.length + 1)); commit(); }),
         B('more', 'dots', 'Más herramientas', 'More tools', (e) => moreTools(e.currentTarget), { 'aria-haspopup': 'menu' }),
         h('span', { class: 'tlfill' }), h('span', { class: 'eyebrow', 'data-tb': 'target' }),
         B('zout', 'minus', 'Alejar', 'Zoom out', () => zoomTl(1 / 1.3)),
         h('input', { class: 'tlzoom', type: 'range', min: 0, max: 100, step: 1, 'data-tb': 'zoom', 'aria-label': t('Zoom de la línea de tiempo', 'Timeline zoom'), title: t('Zoom de la línea de tiempo (Ctrl + rueda)', 'Timeline zoom (Ctrl + wheel)'), onInput: (e) => { const sc = el.tlContent.parentNode, mid = sc ? (sc.scrollLeft + sc.clientWidth / 2) / S.pps : 0; S.pps = 6 * Math.pow(400 / 6, e.target.value / 100); renderTimeline(); if (sc) sc.scrollLeft = mid * S.pps - sc.clientWidth / 2; } }),
         B('zin', 'plus', 'Acercar', 'Zoom in', () => zoomTl(1.3)), B('fit', 'fit', 'Ajustar toda la línea de tiempo a la pantalla', 'Fit the whole timeline to the screen', fitTl),
         B('vzin', 'down', 'Filas más altas (Alt + rueda)', 'Taller rows (Alt + wheel)', () => zoomRows(1.2)), B('vzout', 'up', 'Filas más bajas (Alt + rueda)', 'Shorter rows (Alt + wheel)', () => zoomRows(1 / 1.2)),
-        el.tlTime, dockCtl('timeline'));
+        dockCtl('timeline'));
+      el.tlBar.prepend(el.tlTime);
+      const fitBar = () => { const b = el.tlBar; if (!b.isConnected || !b.clientWidth) return; b.dataset.tight = '0'; if (b.scrollWidth > b.clientWidth + 1) b.dataset.tight = '1'; if (b.scrollWidth > b.clientWidth + 1) b.dataset.tight = '2'; };
+      if (window.ResizeObserver) new ResizeObserver(fitBar).observe(el.tlBar); el.fitTlBar = fitBar;
       /* cuchilla: pulsar sobre un clip lo corta justo ahí */
       el.tlContent.addEventListener('pointerdown', (e) => {
         if (S.tool !== 'blade' || e.button) return; const c = e.target.closest && e.target.closest('.clip'); if (!c) return;
@@ -4110,6 +4211,17 @@
       if (n0.closest('.tl-track.kft')) return { k: 'kftrack', tm };
       return null;
     }
+    /* todo lo que se puede poner en una pista, en un solo menú con nombres */
+    function trackAddMenu(btn, i) {
+      const r = btn.getBoundingClientRect(), host = btn.closest('.studio') || studio, p = S.project, I = (ic, l, fn, dis) => ({ ic, l, fn, dis }); S.vt = i;
+      const busy = trackBusy(i);
+      ctxMenu(host, r.left, r.top, t('Añadir a ', 'Add to ') + p.otracks[i].name, [
+        I('image', t('Imagen o vídeo', 'Image or video'), () => { fileOv.dataset.track = i; fileOv.click(); }), I('text', t('Texto', 'Text'), () => { S.vt = i; addText('box'); }),
+        I('sliders', t('Capa de ajuste (efectos para lo de debajo)', 'Adjustment layer (effects for what is below)'), () => addAdjustment(i)), '-',
+        I('plus', t('Nueva pista encima de todas', 'New track above all'), addTrack), I('trash', busy ? t('Quitar la pista (antes, vacíala)', 'Remove the track (empty it first)') : t('Quitar esta pista', 'Remove this track'), () => removeTrack(i), busy || p.otracks.length < 2)], true);
+    }
+    const trackBusy = (i) => { const p = S.project, fr = p.tl === 'free'; return p.overlays.some((o) => o.track === i) || (fr && (p.xshots.some((x) => (x.xtrack || 0) === i) || p.texts.some((x) => x.kind !== 'sub' && (x.track || 0) === i))); };
+    function removeTrack(i) { const p = S.project; p.overlays.forEach((o) => { if (o.track > i) o.track--; }); if (p.tl === 'free') { p.xshots.forEach((x) => { if ((x.xtrack || 0) > i) x.xtrack--; }); p.texts.forEach((x) => { if ((x.track || 0) > i) x.track--; }); } S.vt = null; p.otracks.splice(i, 1); commit(); }
     function ctxItems(c) {
       const p = S.project, I = (ic, l, fn, dis) => ({ ic, l, fn, dis }), tm = round2(c.tm), at = () => { if (c.bar !== false) setTime(tm); };
       const split = I('cut', t('Dividir aquí', 'Split here'), () => { at(); splitAt(S.time); }), del = I('trash', t('Eliminar', 'Delete'), () => { if (ACT.delete() === false) MC.toast(t('No hay nada que eliminar.', 'Nothing to delete.')); });
@@ -4119,13 +4231,13 @@
       if (c.k === 'layer') { const l = layer(), sh = shot(); return [split, I('image', t('Reemplazar la ilustración de este tramo', 'Replace this part’s illustration'), () => pickReplace(l, S.sg || 0), !!(l && l.locked)), '-', ...flips, I('crop', t('Recortar…', 'Crop…'), openCrop), kf, '-', I('copy', t('Duplicar la capa', 'Duplicate the layer'), dupLayer), I('edit', t('Renombrar', 'Rename'), () => askName(t('Nombre de la capa', 'Layer name'), l.name, (v) => { l.name = v; commit(); })), I(l && l.locked ? 'unlock' : 'lock', l && l.locked ? t('Desbloquear', 'Unlock') : t('Bloquear', 'Lock'), () => { l.locked = !l.locked; commit(); }), '-', I('trash', t('Eliminar la capa', 'Delete the layer'), () => { if (l.locked) MC.toast(t('La capa está bloqueada. Desbloquéala para borrarla.', 'The layer is locked. Unlock it to delete it.')); else { delLayer(S.li); } })]; }
       if (c.k === 'clip') return [split, I('trimL', t('Recortar el principio hasta aquí', 'Trim the start to here'), () => { at(); trimEdge('start'); }), I('trimR', t('Recortar el final desde aquí', 'Trim the end from here'), () => { at(); trimEdge('end'); }), I('copy', t('Duplicar', 'Duplicate'), dupSelection), '-', del];
       if (c.k === 'text') return [split, kf, I('copy', t('Duplicar', 'Duplicate'), dupSelection), '-', del];
-      const grp = S.project.tl === 'free' ? [I('layersx', t('Agrupar en una capa agrupada', 'Group into a grouped layer'), groupSelected), '-'] : [];
+      const grp = S.project.tl === 'free' ? [I('layersx', t('Agrupar los clips elegidos', 'Group the picked clips'), groupSelected), '-'] : [];
       if (c.k === 'overlay') return [...grp, split, '-', ...flips, I('crop', t('Recortar…', 'Crop…'), openCrop), kf, I('copy', t('Duplicar', 'Duplicate'), dupSelection), '-', del];
       if (c.k === 'xshot' && S.project.tl === 'free') return [I('layers', t('Desagrupar', 'Ungroup'), ungroupSelected), I('edit', t('Renombrar', 'Rename'), () => { const x = xById(S.xs); if (x) askName(t('Nombre de la capa agrupada', 'Grouped layer name'), x.name, (v) => { x.name = v; commit(); }); }), '-', del];
       if (c.k === 'xshot' || c.k === 'subs') return [del];
       if (c.k === 'kf') { const kt = kfTarget(), q = kt && (kt.it.kf || []).find((z) => z.id === S.kfid); return [I('play', t('Ir a este fotograma clave', 'Go to this keyframe'), () => { if (q) setTime(kt.start + clamp(q.t, 0, Math.max(0, kt.dur - 0.001))); }), I('curve', t('Movimiento suave hasta el siguiente', 'Smooth motion to the next'), () => { if (q) { q.ease = 'smooth'; commit(); } }), I('minus', t('Movimiento lineal', 'Linear motion'), () => { if (q) { q.ease = 'linear'; commit(); } }), '-', ...(S.kfpd ? [I('trash', t('Eliminar solo ', 'Delete only ') + kfPropName(S.kfpd), () => { if (kt && q) { kfDelProp(kt.it, q, S.kfpd); S.kfid = null; commit(); } })] : []), I('trash', S.kfpd ? t('Eliminar el fotograma clave entero', 'Delete the whole keyframe') : t('Eliminar el fotograma clave', 'Delete the keyframe'), () => { if (kt && q) { kt.it.kf = kt.it.kf.filter((z) => z.id !== q.id); S.kfid = null; commit(); } })]; }
       if (c.k === 'kftrack') return [I('diamond', t('Fotograma clave aquí', 'Keyframe here'), () => { setTime(clamp(tm, 0, MC.totalTime(p) - 0.001)); addKfHere(); })];
-      if (c.k === 'otrack') { const ot = p.otracks[c.i], busy = p.overlays.some((o) => o.track === c.i); return [I('edit', t('Renombrar la pista', 'Rename the track'), () => askName(t('Nombre de la pista', 'Track name'), ot.name, (v) => { ot.name = v; commit(); })), I('plus', t('Añadir una superposición aquí', 'Add an overlay here'), () => { fileOv.dataset.track = c.i; fileOv.click(); }), I('trash', t('Quitar la pista vacía', 'Remove the empty track'), () => { p.overlays.forEach((o) => { if (o.track > c.i) o.track--; }); p.otracks.splice(c.i, 1); commit(); }, busy || p.otracks.length < 2)]; }
+      if (c.k === 'otrack') { const ot = p.otracks[c.i], busy = trackBusy(c.i); return [I('edit', t('Renombrar la pista', 'Rename the track'), () => askName(t('Nombre de la pista', 'Track name'), ot.name, (v) => { ot.name = v; commit(); })), I('plus', t('Añadir una superposición aquí', 'Add an overlay here'), () => { fileOv.dataset.track = c.i; fileOv.click(); }), I('trash', t('Quitar la pista vacía', 'Remove the empty track'), () => removeTrack(c.i), busy || p.otracks.length < 2)]; }
       return [];
     }
 
@@ -4184,7 +4296,7 @@
       const c = ctxFor(e); if (!c) return uiCtx(e, host);
       renderPanels(); renderLayers(); renderTimeline();
       const items = ctxItems(c); if (!items.length) return false;
-      const ttl = { shot: t('Plano', 'Shot'), layer: t('Capa', 'Layer'), clip: t('Audio', 'Audio'), text: t('Texto', 'Text'), overlay: t('Superposición', 'Overlay'), xshot: S.project.tl === 'free' ? t('Capa agrupada', 'Grouped layer') : t('Plano superpuesto', 'Overlapping shot'), subs: t('Subtítulo', 'Subtitle'), kf: t('Fotograma clave', 'Keyframe'), kftrack: t('Fotogramas clave', 'Keyframes'), otrack: t('Pista', 'Track') }[c.k];
+      const ttl = { shot: t('Plano', 'Shot'), layer: t('Capa', 'Layer'), clip: t('Audio', 'Audio'), text: t('Texto', 'Text'), overlay: S.project.tl === 'free' ? t('Clip', 'Clip') : t('Superposición', 'Overlay'), xshot: S.project.tl === 'free' ? t('Capa agrupada', 'Grouped layer') : t('Plano superpuesto', 'Overlapping shot'), subs: t('Subtítulo', 'Subtitle'), kf: t('Fotograma clave', 'Keyframe'), kftrack: t('Fotogramas clave', 'Keyframes'), otrack: t('Pista', 'Track') }[c.k];
       ctxMenu(host, e.clientX, e.clientY, ttl, items); return true;
     }
     /* clic derecho y pulsación larga */

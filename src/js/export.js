@@ -152,7 +152,7 @@
         p.langs.length > 1 ? h('div', { class: 'field' }, h('span', { class: 'eyebrow' }, t('Idioma del texto', 'Text language')), MC.ui.seg(p.langs.map((l) => ({ v: l, l: l.toUpperCase() })), st.lang, (v) => { st.lang = v; })) : null,
         hasSubs() ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.subs, onChange: (e) => { st.subs = e.target.checked; } }), h('span', null, t('Mostrar los subtítulos en el vídeo', 'Show subtitles in the video'), h('small', null, t('Desactívalo si los subirás aparte como archivo SRT.', 'Turn it off if you will upload them separately as an SRT file.')))) : null,
         ['mp4', 'webm'].includes(st.format) ? MC.ui.slider({ label: t('Calidad (bitrate)', 'Quality (bitrate)'), min: 2, max: 60, step: 1, value: mbps, fmt: (v) => v + ' Mbps', onInput: (v) => { st.mbps = v; refreshSum(); }, onChange: draw }) : null,
-        h('div', { class: 'field' }, h('span', { class: 'eyebrow' }, t('Qué exportar', 'What to export')), MC.ui.seg([{ v: 'all', l: t('Todo el vídeo', 'Whole video') }, { v: 'shot', l: t('Solo el plano actual', 'Current shot only'), off: st.multi }], st.range, (v) => { st.range = v; draw(); })),
+        p.tl === 'free' ? null : h('div', { class: 'field' }, h('span', { class: 'eyebrow' }, t('Qué exportar', 'What to export')), MC.ui.seg([{ v: 'all', l: t('Todo el vídeo', 'Whole video') }, { v: 'shot', l: t('Solo el plano actual', 'Current shot only'), off: st.multi }], st.range, (v) => { st.range = v; draw(); })),
         hasAudio() && !['gif', 'png'].includes(st.format) ? h('div', { style: { display: 'grid', gap: '8px' } },
           h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.audio, onChange: (e) => { st.audio = e.target.checked; draw(); } }), h('span', null, t('Incluir el audio de la línea de tiempo', 'Include timeline audio'))),
           h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: st.normalize, disabled: !st.audio, onChange: (e) => { st.normalize = e.target.checked; } }), h('span', null, t('Normalizar el volumen', 'Normalize volume'), h('small', null, t('Sube o baja la mezcla a un nivel cómodo para redes, sin saturar.', 'Raises or lowers the mix to a comfortable level for social media, without clipping.'))))) : null,
@@ -177,7 +177,7 @@
       const still = h('button', { class: 'btn btn-s', type: 'button', onClick: () => {
         const sz = MC.frameSize(p.ratio, p.res), c = document.createElement('canvas'); c.width = sz.w; c.height = sz.h;
         MC.renderFrame(c.getContext('2d'), p, api.time(), MC.renderOpts(p, { lang: st.lang, subs: st.subs }));
-        c.toBlob((b) => { download(b, p.name.replace(/[^\w\- ]+/g, '') + '-portada.png'); MC.toast(t('Portada exportada', 'Cover exported')); }, 'image/png');
+        c.toBlob((b) => { download(b, p.name.replace(/[^\p{L}\p{N}_\- ]+/gu, '') + '-portada.png'); MC.toast(t('Portada exportada', 'Cover exported')); }, 'image/png');
       } }, t('Portada (PNG)', 'Cover (PNG)'));
       let shown = '', bar = null, label = null;
       const showJob = () => {
@@ -218,7 +218,7 @@
         if (MC.exportJob && MC.exportJob.state === 'running') return;
         const targets = st.multi ? st.plats.map((id) => MC.PLATFORMS.find((x) => x.id === id)) : [plat()];
         if (!targets.length) return;
-        const r = range(), base = p.name.replace(/[^\w\- ]+/g, '');
+        const r = range(), base = p.name.replace(/[^\p{L}\p{N}_\- ]+/gu, '');
         const job = (MC.exportJob = { state: 'running', progress: 0, label: '', ctl: new AbortController(), name: p.name, items: [] });
         emit();
         try {
@@ -237,7 +237,7 @@
       const srt = h('button', { class: 'btn btn-s', type: 'button', onClick: () => {
         const txt = MC.srt(p, st.lang);
         if (!txt) { MC.toast(t('Aún no hay subtítulos con texto.', 'There are no subtitles with text yet.')); return; }
-        download(new Blob([txt], { type: 'text/plain' }), p.name.replace(/[^\w\- ]+/g, '') + '-' + st.lang + '.srt'); MC.toast(t('Subtítulos exportados (SRT)', 'Subtitles exported (SRT)'));
+        download(new Blob([txt], { type: 'text/plain' }), p.name.replace(/[^\p{L}\p{N}_\- ]+/gu, '') + '-' + st.lang + '.srt'); MC.toast(t('Subtítulos exportados (SRT)', 'Subtitles exported (SRT)'));
       } }, t('Subtítulos (SRT)', 'Subtitles (SRT)'));
       return [api.host ? null : h('button', { class: 'btn btn-g', type: 'button', onClick: () => { offJob(); close(); } }, t('Cerrar', 'Close')), hasSubs() ? srt : null, still, go];
     };
