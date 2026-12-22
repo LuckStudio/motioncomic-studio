@@ -24,7 +24,7 @@
 
   const clipsN = (p) => (p.overlays || []).length + (p.xshots || []).length + (p.texts || []).filter((q) => q.kind !== 'sub').length;
   const trackSig = (p) => (p.overlays || []).map((q) => q.track).join() + '|' + (p.xshots || []).map((q) => q.xtrack || 0).join() + '|' + (p.texts || []).filter((q) => q.kind !== 'sub').map((q) => q.track || 0).join();
-  const tinAny = (p) => [].concat(p.overlays || [], p.xshots || [], (p.texts || []).filter((q) => q.kind !== 'sub')).some((q) => (q.tin && q.tin.type !== 'cut') || (q.tout && q.tout.type !== 'cut'));
+  const tinAny = (p) => [].concat(p.overlays || [], p.xshots || [], (p.texts || []).filter((q) => q.kind !== 'sub')).some((q) => (q.cut && q.cut.type !== 'cut') || (q.tin && q.tin.type !== 'cut') || (q.tout && q.tout.type !== 'cut'));
   const layerSig = (p) => ((p.xshots || [])[0] ? p.xshots[0].layers.map((l) => l.id).join() : '');
   const isFree = (c) => !!(c.p && c.p.tl === 'free');
 
@@ -81,6 +81,11 @@
           { text: 'Importa un audio de voz con el «+» de la pista «Locución» de la línea de tiempo (o grábalo con el micrófono: tu voz no sale del equipo).', where: '.tl-labels', init: (c) => { c.mem.n = clipsOf(c.p, ['voz']); }, check: (c) => clipsOf(c.p, ['voz']) > c.mem.n },
           { text: 'En el «Mezclador» usa «Marcar pausas de la voz» y luego «Ajustar planos a la voz» para repartir la duración de los planos.', open: ['creativo', 'mezclador'], where: '.leftpanel', init: (c) => { c.mem.d = c.p.shots.map((q) => q.duration).join(','); }, check: (c) => c.p.shots.map((q) => q.duration).join(',') !== c.mem.d },
         ] },
+        { id: 'm3l3', title: 'Sonido a medida', why: 'El mismo sonido repetido se nota, y una voz por teléfono o en una cueva cuenta dónde está el personaje.', steps: [
+          { text: 'Elige un clip de audio y, en sus propiedades, abre la pestaña «Sonido»: ponle un efecto, por ejemplo «Teléfono» o «Cueva».', where: '.inspector, .leftpanel', init: (c) => { c.mem.a = c.p.clips.map((q) => q.afx || '').join(); }, check: (c) => c.p.clips.map((q) => q.afx || '').join() !== c.mem.a },
+          { text: 'Elige la música y pulsa «Hasta el final del vídeo»: repite compases enteros y acaba con su final.', where: '.inspector, .leftpanel', check: (c) => c.p.clips.some((q) => q.filled) },
+          { text: 'En «Transiciones» pulsa «Poner sonidos» para que cada transición suene, o añade un efecto con otra versión (el botón de las flechas cruzadas).', open: ['creativo', 'transiciones'], where: '.leftpanel', init: (c) => { c.mem.n = clipsOf(c.p, ['sfx']); }, check: (c) => clipsOf(c.p, ['sfx']) > c.mem.n },
+        ] },
       ], challenge: { title: 'Reto: que suene', text: 'Pon música, un efecto de sonido y una voz en tu proyecto.', check: (c) => clipsOf(c.p, ['musica']) >= 1 && clipsOf(c.p, ['sfx']) >= 1 && clipsOf(c.p, ['voz']) >= 1 } },
     { id: 'm4', title: 'Transiciones, efectos y estilo', intro: 'El paso de un plano a otro, los golpes visuales y el aspecto general de tu cómic en movimiento.',
       lessons: [
@@ -93,8 +98,8 @@
           { text: 'Mueve el cabezal por el plano y comprueba en el visor cómo actúa el efecto en su tramo.', where: '.tl-ruler', init: (c) => { c.mem.tm = c.st.time; }, check: (c) => Math.abs(c.st.time - c.mem.tm) > 0.3 },
         ] },
         { id: 'm4l3', title: 'El aspecto de todo el vídeo', why: 'Viñeta, grano, trama de puntos o un tinte unifican las capas y le dan carácter al conjunto.', steps: [
-          { text: 'Abre la pestaña «Aspecto» (Montaje) y cambia algo: viñeta, grano, trama de puntos o tinte.', open: ['montaje', 'aspecto'], where: '.leftpanel', init: (c) => { c.mem.k = lookKey(c.p); }, check: (c) => lookKey(c.p) !== c.mem.k },
-          { text: 'Abre «Estilo» (Montaje) para ver el estilo del proyecto: ahí puedes guardarlo como «Mi estilo» y reutilizarlo.', open: ['montaje', 'estilo'], where: '.leftpanel', check: (c) => c.st.tab === 'estilo' },
+          { text: 'Abre «Proyecto y estilo» (Montaje) y, en «Aspecto global», cambia algo: viñeta, grano, trama de puntos o tinte.', open: ['montaje', 'aspecto'], where: '.leftpanel', init: (c) => { c.mem.k = lookKey(c.p); }, check: (c) => lookKey(c.p) !== c.mem.k },
+          { text: 'En la misma pestaña, más abajo, está «Mi estilo y presets»: ahí puedes guardarlo como «Mi estilo» y reutilizarlo.', open: ['montaje', 'estilo'], where: '.leftpanel', check: (c) => c.st.tab === 'proyecto' },
         ] },
       ], challenge: { title: 'Reto: un montaje con carácter', text: 'Que tu proyecto tenga al menos una transición distinta del corte y un efecto visual.', check: (c) => trs(c.p).split(',').some((x) => x !== 'cut') && fxN(c.p) >= 1 } },
     { id: 'm5', title: 'Publicar donde quieras', intro: 'Elegir el formato correcto, comprobar cómo se verá dentro de cada red social y exportar con idiomas.',
@@ -117,7 +122,7 @@
           { text: 'Vuelve a la base MotionComic en Ayuda → Atajos si prefieres mantener los de siempre. Cuando lo hayas hecho, este paso se marca solo.', where: '.s-top', check: (c) => MC.keys.base() === 'motioncomic' },
         ] },
         { id: 'm6l2', title: 'Mi estilo y mi guía', why: '«Mi estilo» guarda cómo montas (transiciones, cámara, ritmo, aspecto) y se aplica a los proyectos nuevos. La guía de estilo son tus notas escritas.', steps: [
-          { text: 'Abre la pestaña «Estilo» (Montaje), ajusta lo que quieras y pulsa «Guardar como Mi estilo».', open: ['montaje', 'estilo'], where: '.leftpanel', init: (c) => { c.mem.a = MC.myStyle.savedAt(); }, check: (c) => MC.myStyle.savedAt() > c.mem.a },
+          { text: 'Abre «Proyecto y estilo» (Montaje), baja hasta «Mi estilo y presets», ajusta lo que quieras y pulsa «Guardar como Mi estilo».', open: ['montaje', 'estilo'], where: '.leftpanel', init: (c) => { c.mem.a = MC.myStyle.savedAt(); }, check: (c) => MC.myStyle.savedAt() > c.mem.a },
           { text: 'En la pantalla de inicio, tarjeta «Mi guía de estilo», escribe unas líneas sobre cómo trabajas (ritmo, transiciones, lo que nunca haces). Se guarda sola.', where: '.s-top', init: (c) => { c.mem.g = MC.styleGuide.savedAt(); }, check: (c) => MC.styleGuide.savedAt() > c.mem.g },
         ] },
         { id: 'm6l3', title: 'Trabajar con una IA', why: 'Tu IA de confianza puede ayudarte sin salir del equipo: lee tu guía y tu estilo y monta como tú lo harías. Tú decides qué se comparte.', steps: [
@@ -142,7 +147,12 @@
         { id: 'm7l3', title: 'Ajustes, efectos y transiciones por clip', why: 'Una capa de ajuste aplica sus efectos a todo lo que hay debajo. Los clips también pueden entrar y salir con una transición.', steps: [
           { text: 'Crea una capa de ajuste con el botón «+» de una pista que esté por encima de tus clips → «Capa de ajuste».', where: '.tl-labels', check: (c) => isFree(c) && c.p.xshots.some((x) => x.adj) },
           { text: 'En la pestaña Efectos (se abre sola) añade un efecto de estilo, como Duotono o Pixelado, a la capa de ajuste.', where: '.leftpanel', check: (c) => isFree(c) && c.p.xshots.some((x) => x.adj && (x.fx || []).length > 0) },
-          { text: 'Elige un clip suelto, abre la pestaña Transiciones (Efectos y audio) y dale una transición de entrada o de salida.', open: ['creativo', 'transiciones'], where: '.leftpanel', init: (c) => { c.mem.t = c.p ? tinAny(c.p) : false; }, check: (c) => isFree(c) && tinAny(c.p) && !c.mem.t },
+          { text: 'Pulsa el rombo que hay entre dos clips seguidos y elige una transición entre escenas. También vale elegir un clip y darle una entrada o una salida en la pestaña Transiciones (Efectos y audio).', open: ['creativo', 'transiciones'], where: '.leftpanel', init: (c) => { c.mem.t = c.p ? tinAny(c.p) : false; }, check: (c) => isFree(c) && tinAny(c.p) && !c.mem.t },
+        ] },
+        { id: 'm7l4', title: 'Repetir una escena', why: 'Cuando una escena te gusta, no hace falta montarla otra vez: se copia o se guarda como plantilla y se rellena con otras ilustraciones.', steps: [
+          { text: 'Elige un clip y cópialo con Ctrl+C; mueve el cabezal y pégalo con Ctrl+V. También funciona en otro proyecto.', where: '.tl-track', init: (c) => { c.mem.n = c.p ? c.p.overlays.length : 0; }, check: (c) => isFree(c) && c.p.overlays.length > c.mem.n },
+          { text: 'En el panel «Clips» pulsa «Guardar la escena del cabezal» y ponle un nombre.', open: ['montaje', 'planos'], where: '.leftpanel [data-tplbox]', init: (c) => { c.mem.t = MC.scenes.list().length; }, check: () => MC.scenes.list().length > 0 },
+          { text: 'Pulsa «Usar» en una plantilla y elige las imágenes nuevas: la escena se monta sola en el cabezal o al final.', open: ['montaje', 'planos'], where: '.leftpanel [data-tplbox]', init: (c) => { c.mem.n = c.p ? c.p.overlays.length : 0; }, check: (c) => isFree(c) && c.p.overlays.length > c.mem.n },
         ] },
       ], challenge: { title: 'Reto: una composición por pistas', text: 'En un proyecto por pistas, ten al menos 4 clips, una escena con parallax y una capa de ajuste con un efecto.', check: (c) => isFree(c) && clipsN(c.p) >= 4 && MC.apx.scenes(c.p).some((b) => MC.apx.scene(c.p, b).moving) && c.p.xshots.some((x) => x.adj && (x.fx || []).length > 0) } },
   ];
@@ -182,6 +192,7 @@
   function place(x, y) { if (!coach) return; const w = coach.offsetWidth || 360, hh = coach.offsetHeight || 120; coach.style.right = 'auto'; coach.style.bottom = 'auto'; coach.style.left = Math.max(4, Math.min(innerWidth - w - 4, x)) + 'px'; coach.style.top = Math.max(4, Math.min(innerHeight - 40, y)) + 'px'; }
   function stopCoach() { clearInterval(timer); timer = 0; if (coach) { coach.remove(); coach = null; } run = null; }
   function pulse(sel) {
+    if (/^\.p-layers/.test(sel || '') && MC.studioApi) MC.studioApi.showLayers();
     const e = sel && document.querySelector(sel); if (!e) { MC.toast('Esta parte no está a la vista ahora; cambia de panel o abre la pestaña que indica el paso.'); return; }
     try { e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (x) { /* sin desplazamiento */ }
     e.classList.add('learn-pulse'); setTimeout(() => e.classList.remove('learn-pulse'), 3200);

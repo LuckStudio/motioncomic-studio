@@ -267,7 +267,7 @@ Un espacio propio, la pestaña **Subtítulos** de «Texto, FX y audio»:
 - **Marcadores en las pausas de la voz** y «ajustar planos a la voz» para que cada plano dure lo que su frase.
 - **Mezclador** con silenciar, solo y medidores de nivel por pista.
 - **Marcadores con notas** (M) y **marcadores de pulso musical** (B); detección automática del pulso de la música y «cortes al pulso».
-- **Biblioteca de 66 sonidos generados por código**, por categorías (impactos, movimiento, cómic, ambiente, tecnología y magia, terror) y 12 músicas, con búsqueda, vista previa y arrastre a la línea de tiempo. Sin archivos ni licencias.
+- **Biblioteca de 100 sonidos generados por código**, por categorías (impactos, movimiento, cómic, ambiente, tecnología y magia, terror, objetos, acción, transiciones) y 15 músicas, con búsqueda, vista previa y arrastre a la línea de tiempo. Sin archivos ni licencias.
 
 ### Exportación
 
@@ -520,7 +520,9 @@ Abre `http://localhost:8000`.
 | `src/js/text.js` | Bocadillos, cajas, onomatopeyas y subtítulos. |
 | `src/js/subs.js` | Subtítulos: capas con palabras y silencios, estilos, seguimiento de palabra, importación de tiempos y SRT. |
 | `src/js/three.js` | 3D sobre el lienzo: giros con perspectiva mediante mallas de triángulos. |
-| `src/js/sounds.js` | Los 66 sonidos y músicas generados por código. |
+| `src/js/synth.js` | Motor de sonido: síntesis, salas, sonoridad y limitador. |
+| `src/js/sounds.js`, `sounds2.js`, `music.js` | Los 100 efectos y las 15 músicas generados por código. |
+| `src/js/scenes.js` | Copiar y pegar clips, plantillas de escena y cortes al ritmo. |
 | `src/js/fx.js` | Efectos, rack focus y aspecto general. |
 | `src/js/audio.js` | Pistas, mezcla, grabación y sonidos generados. |
 | `src/js/export.js` | Exportación MP4 con WebCodecs, lotes y cola en segundo plano. |
@@ -605,12 +607,44 @@ En la línea de tiempo **por pistas** (la recomendada al crear un proyecto) no h
 
 - **Escena** = los clips que se ven a la vez. En el panel **Clips** eliges su movimiento (Auto, Acercar, Alejar, Izquierda, Derecha, Subir, Bajar o Quieta) y su intensidad.
 - **La pista es la profundidad**: arrastra un clip a otra pista para acercarlo o alejarlo. También se cambia a mano en sus propiedades → **Movimiento**, donde está además **Dejar este clip quieto** (logos, marcos).
-- Cada clip lleva una etiqueta: Lejos, Medio o Cerca.
+- Cada clip lleva una etiqueta: Fondo, Lejos, Medio, Cerca o Frente.
 - Si subes varias imágenes **enteras**, cada una es una escena, una detrás de otra, con movimientos distintos.
 - El orden sale de la transparencia y del nombre del archivo (cielo, montaña, héroe, hierba…). El programa no reconoce lo que hay dibujado: si algo queda mal colocado, arrástralo a otra pista.
 - Los textos y subtítulos no se mueven con la escena. Una imagen sola tampoco, salvo que elijas un movimiento.
 - Se apaga con el botón de la barra de la línea de tiempo o en el panel Clips. En los proyectos creados antes de la 0.32 viene apagado, para que no cambien solos.
 - Los **grupos** (Ctrl+G) siguen ahí para mover varias capas como un clip o darles una cámara hecha a mano.
+
+## Novedades de la 0.34
+
+**Sonido**
+
+- **Toda la biblioteca rehecha**: 100 efectos y 15 músicas en estéreo, con sala propia, volumen igualado entre ellos y graves pensados para que se noten en el altavoz de un teléfono. Hay unos 27 efectos y 2 músicas nuevos.
+- **Otra versión** (flechas cruzadas): cinco variantes de cada efecto, para que dos golpes seguidos no suenen idénticos.
+- **Pestaña «Sonido»** de cada clip de audio: Voz más clara, Teléfono, Radio, Megáfono, Pensamiento, Habitación, Sala grande, Cueva, Detrás de una pared, Bajo el agua, Robot y Eco; tono sin cambiar la duración; izquierda o derecha.
+- **Hasta el final del vídeo**: la música repite compases enteros y acaba con su final. Los ambientes se repiten sin saltos.
+- **Poner sonidos** en Transiciones: añade a cada transición el sonido que le va.
+- **Mezcla**: el volumen se normaliza a −14 LUFS y hay un limitador para que no sature, al reproducir y al exportar.
+- **Renovar los sonidos** (Mezclador): en proyectos anteriores, cambia los sonidos antiguos por los nuevos. Solo si lo pulsas.
+
+**Montaje por pistas**
+
+- **Plantillas de escena** (panel Clips): guarda la escena del cabezal y repítela con otras ilustraciones. Hay cinco listas para usar, y se exportan e importan.
+- **Copiar, cortar y pegar** clips (Ctrl+C, Ctrl+X, Ctrl+V o clic derecho), también en otro proyecto del mismo navegador.
+- **Efectos en un clip suelto**, sin agrupar: pestaña «Efectos» de sus propiedades.
+- **Cortes al pulso** por pistas: al pulso más cercano o cada 1, 2, 4 u 8 pulsos. Con las músicas de la biblioteca el pulso es exacto.
+- **Ritmo del movimiento**: curva de la escena y cuánto se queda quieta al principio o al final.
+- **Congelar este fotograma** (clic derecho en un vídeo): lo detiene y sigue por donde iba. También se puede guardar el fotograma en la biblioteca.
+- **Proyecto y estilo**: una sola pestaña para lo que antes estaba en Proyecto, Aspecto y Estilo.
+- Al dividir un clip, las claves y los efectos se quedan en su momento.
+
+## Novedades de la 0.33
+
+- **5 pistas de vídeo** (V1 a V5) al empezar un proyecto por pistas; **+ Pista** añade las que quieras. Los proyectos ya creados conservan las suyas.
+- **Transiciones entre escenas**: entre dos clips seguidos de la misma pista hay un **rombo**. Púlsalo, elige la transición y ajusta la duración; **Aplicar a todos los cortes** la repite. Cambia toda la imagen; los subtítulos quedan encima. Si separas los clips deja de verse. Las de **Entrada** y **Salida** siguen afectando solo a un clip.
+- **Reemplazar** (propiedades o clic derecho en un clip): cambia la imagen o el vídeo y conserva sitio, altura en pantalla, duración, movimiento y transiciones.
+- **Propiedades del clip** más cortas: el tiempo, la pista, la mezcla y el croma están en dos apartados plegados. El panel **Capas** se pliega por pistas; se abre con su flecha.
+- **Inicio**: vistas Cuadrícula, Carteles y Lista, y **Fijar arriba** en el menú de cada proyecto.
+- **Descargas en el enlace de Claude**: ahora piden confirmación y se guardan. Lo que ese visor no admite sale dentro de un ZIP (subtítulos `.srt`, audio `.wav`, vistas); la copia del proyecto se llama `.motioncomic.zip` y se abre tal cual con **Importar una copia**.
 
 ## Línea de tiempo por pistas (0.24, fase H2)
 
@@ -643,7 +677,7 @@ En la línea de tiempo **por pistas**, una **capa agrupada** reúne varias capas
 En la línea de tiempo **por pistas**:
 
 - **Capa de ajuste**: el botón de reglas de cada pista crea un clip especial cuyos **efectos afectan a todo lo que hay debajo** (en pistas más bajas); lo que está en pistas más altas no se toca. Al crearla se abre la pestaña Efectos: añade ahí Duotono, Pixelado, Glitch, VHS, lluvia, destellos… Es como una capa de ajuste de Premiere.
-- **Efectos de una capa agrupada**: los efectos de una capa agrupada normal (con imágenes) le afectan **solo a ella**, no a lo que tiene debajo. Para aplicar un efecto a una imagen suelta, agrúpala primero (Agrupar con un solo clip elegido).
+- **Efectos de una capa agrupada**: los efectos de una capa agrupada normal (con imágenes) le afectan **solo a ella**, no a lo que tiene debajo. Desde la 0.34 también se le pueden poner a una imagen suelta, sin agruparla.
 - **Barras de efectos**: al desplegar una capa agrupada o de ajuste (flecha ▸) se ven sus efectos como barras de color en su pista. Arrástralas para cambiar cuándo empiezan y estira su borde para cambiar cuánto duran; púlsalas para ajustar sus propiedades en el panel.
 - **Transiciones por clip**: elige una imagen, vídeo, texto o capa agrupada y abre la pestaña **Transiciones**: ahí eliges **Entrada** (al empezar el clip) y **Salida** (al terminar), con el tipo, la duración, la dirección y la curva. Cualquier transición del catálogo sirve (encadenado, empuje, persiana, zoom…). El clip pasa de lo que hay debajo a verse encima con esa transición. Los clips con transición llevan una marca triangular en su borde.
 - La pestaña Efectos sin nada elegido explica que hay que elegir una capa agrupada o de ajuste.

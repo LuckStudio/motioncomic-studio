@@ -172,7 +172,7 @@
   function styleFx(ctx, o, f, a, k) {
     const R = regionOf(ctx, o); if (!R) return;
     const { x0, y0, w, h, u } = R, I = clamp(f.intensity == null ? 1 : f.intensity, 0.1, 3), mixv = f.mix == null ? 1 : f.mix;
-    if (f.type === 'glitch') { const ts = Math.floor(a * (f.rate || 14)); if (nz(ts * 7 + 3) < 0.45 / Math.max(0.5, I)) return; aberration(ctx, o, (f.split == null ? 0.012 : f.split) * I * o.W * (0.4 + nz(ts * 5))); }
+    if (f.type === 'glitch') { const ts = Math.floor(a * (f.rate || 14)); if (nz(ts * 7 + 3) < 0.45 / Math.max(0.5, I)) return; if (!MC.fxOwn) aberration(ctx, o, (f.split == null ? 0.012 : f.split) * I * o.W * (0.4 + nz(ts * 5))); }
     const src = mk(0, w, h), sg = src.getContext('2d'); sg.setTransform(1, 0, 0, 1, 0, 0); sg.globalCompositeOperation = 'source-over'; sg.globalAlpha = 1; sg.clearRect(0, 0, w, h); sg.drawImage(ctx.canvas, x0, y0, w, h, 0, 0, w, h);
     const res = mk(3, w, h), rg = res.getContext('2d'); rg.setTransform(1, 0, 0, 1, 0, 0); rg.globalCompositeOperation = 'source-over'; rg.globalAlpha = 1; rg.imageSmoothingEnabled = true; rg.clearRect(0, 0, w, h);
     let alpha = k;
@@ -214,7 +214,24 @@
   MC.fxKit = { mk, regionOf, hexN, lumAt, nz };
   /* ajustes comunes a todos los efectos: velocidad, tamaño, opacidad, entrada y salida, mezcla y variación */
   const fxTime = (f, a) => a * (f.speed == null ? 1 : f.speed);
+  /* en un clip suelto, los efectos que rehacen o tiñen toda la imagen respetan su silueta: si no, taparían lo que hay detrás */
+  const KEEP = new Set(['flash', 'aberration', 'htone', 'silhouette', 'flicker', 'underwater', 'oldfilm', 'spotlight', 'neon', 'sketch', 'vhs']);
   MC.fxOverlays = (ctx, shot, tl, o, anim) => {
+    if (!shot.own || MC.fxOwn) return drawFx(ctx, shot, tl, o, anim);
+    MC.fxOwn = true; /* glitch y tajo desplazan trozos: no se recortan, solo dejan de pintar fondo */
+    try {
+      const all = shot.fx || [], R = regionOf(ctx, o), one = (f) => drawFx(ctx, { own: shot.own, id: shot.id, fx: [f], duration: shot.duration, layers: [], camera: {} }, tl, o, anim);
+      all.filter((f) => f.type === 'aberration').concat(all.filter((f) => f.type !== 'aberration')).forEach((f) => {
+        const a = tl - MC.fxStart(shot, f); if (!R || !KEEP.has(f.type) || a < 0 || a >= f.dur) { one(f); return; }
+        const m = mk(20, R.w, R.h), g = m.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, R.w, R.h);
+        const put = (dx, dy) => g.drawImage(ctx.canvas, R.x0, R.y0, R.w, R.h, dx, dy, R.w, R.h); put(0, 0);
+        if (f.type === 'neon' || f.type === 'sketch') { const r = Math.max(1.5, R.w * 0.008); for (let i = 0; i < 12; i++) put(Math.cos((i * Math.PI) / 6) * r, Math.sin((i * Math.PI) / 6) * r); } /* sitio para la línea del borde */
+        one(f);
+        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'destination-in'; ctx.drawImage(m, R.x0, R.y0); ctx.restore();
+      });
+    } finally { MC.fxOwn = false; }
+  };
+  const drawFx = (ctx, shot, tl, o, anim) => {
     const { W, H } = o, list = shot.fx || [];
     list.forEach((f) => {
       if (f.type !== 'aberration') return;

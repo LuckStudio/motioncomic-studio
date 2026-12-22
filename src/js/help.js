@@ -2,7 +2,7 @@
 (function () {
   const MC = window.MC;
   const { h, t, clamp } = MC;
-  MC.VERSION = '0.32'; /* versión 0.x: sube una unidad con cada bloque fusionado; la 1.0 llegará cuando todo esté como se quiere */
+  MC.VERSION = '0.34'; /* versión 0.x: sube una unidad con cada bloque fusionado; la 1.0 llegará cuando todo esté como se quiere */
 
   /* ---------- temas: del sistema, oscuros, claros, de alto contraste y uno personalizado ---------- */
   MC.THEMES = [
@@ -179,6 +179,7 @@
     const draw = () => {
       const st = tour.steps[i];
       if (st.ws && MC.studioApi && MC.studioApi.openWs) MC.studioApi.openWs(st.ws[0], st.ws[1]);
+      if (/^\.p-layers/.test(st.sel) && MC.studioApi) MC.studioApi.showLayers();
       if (st.act && MC.studioApi && MC.studioApi[st.act]) MC.studioApi[st.act]();
       MC.clear(card);
       const next = h('button', { class: 'btn btn-p btn-sm', type: 'button', onClick: () => { if (i < tour.steps.length - 1) { i++; draw(); } else MC.endTour(); } }, i < tour.steps.length - 1 ? t('Siguiente', 'Next') : t('Terminar', 'Finish'));

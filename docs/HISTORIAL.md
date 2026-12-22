@@ -402,3 +402,22 @@ Pendiente conocido: las capas de un PSD en modo Página entran aplanadas, el efe
 - La lista completa de defectos encontrados, arreglados y pendientes está en `docs/AUDITORIA-UX.md`.
 - Probado con Playwright: importación real por el selector de archivos, 34.560 posiciones sin huecos (3 proporciones, 3 intensidades, 8 movimientos), diferencia entre el dibujo agrupado y sin agrupar por debajo de 0,1 sobre 255, exportación real a GIF con movimiento, PSD, cortes, arrastre entre pistas, deshacer, curso, recorrido y teléfono.
 - Sin probar: vídeos reales dentro de una escena con parallax y exportación a MP4 (el navegador de pruebas no lleva H.264).
+
+## Descargas en el enlace, 5 pistas y transiciones en el corte (versión 0.33)
+
+- `MC.download` (util.js) devuelve si se ha guardado. Con `MC_PREVIEW` usa la capacidad `downloads` del visor de Claude; las extensiones no admitidas se meten en un ZIP y los avisos de éxito solo salen si se guardó. El artefacto se publica con `capabilities: { downloads: true }`.
+- `MC.NTRACKS = 5` para proyectos nuevos por pistas (también en el conector MCP). Cinco nombres de profundidad.
+- Transición entre escenas: `cut { type, dur, … }` en el clip que entra (superposición o grupo). `MC.freeCuts` da los cortes (clips seguidos en la misma pista) y `renderFree` pasa del último fotograma de antes del corte al actual. `V.uses` mantiene los vídeos de la escena que sale.
+- Reemplazar el archivo de un clip, propiedades plegadas, panel Capas plegado, barra del visor en el teléfono, vistas del inicio y proyectos fijados (`pin`).
+- Antes, mirar la pestaña de transiciones dejaba datos vacíos en el clip; ahora solo se guarda al elegir. La tarjeta del inicio contaba planos internos en los proyectos por pistas; ahora cuenta clips.
+- Las descargas se han probado con una imitación del visor de Claude, no dentro del visor real.
+
+## Sonido nuevo, plantillas y edición por pistas (versión 0.34)
+
+- **Motor de sonido** (`synth.js`): `OfflineAudioContext`, azar con semilla, salas por convolución, sonoridad BS.1770, limitador con anticipación y refuerzo de armónicos en los graves. Objetivos: efectos −13 LUFS momentáneos, música −17 y ambientes −24 integrados. Los identificadores antiguos se conservan.
+- Cada sonido de la biblioteca es un recurso con nombre fijo (`lib-id-versión-1`): no se guarda dos veces y, si falta, se genera. El proyecto de ejemplo se crea sin sonido y lo genera en segundo plano, para no alargar el primer arranque.
+- Clips de audio: `lib`, `vr` (versión), `afx` y `afxK` (efecto y cantidad), `tone` (semitonos, WSOLA), `pan`, `filled`.
+- `scenes.js`: portapapeles (`mc.clipb`), plantillas (`mc.sctpl`) y `toBeat`. Clips: `fx`, `pxCurve`, `pxHold0` y `pxHold1`.
+- `MC.fxHost` presenta un clip suelto como un plano para reutilizar todos los efectos. Los que rehacen la imagen entera (glitch, destello, neón, película antigua…) se limitan a la silueta del clip (`KEEP` en `fx.js`).
+- Probado con Playwright: medidas de los 115 sonidos (sin errores numéricos, picos por debajo de 0,93, ambientes sin salto), tono exacto (220 a 440 Hz), alargado, copiar entre proyectos, plantillas, cortes, congelar un vídeo WebM, efectos en un clip y las pruebas de las versiones anteriores.
+- Sin probar: cómo suenan de oído (solo medidas y espectrogramas) y la exportación a MP4 (el navegador de pruebas no lleva H.264).

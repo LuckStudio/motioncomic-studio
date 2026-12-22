@@ -71,6 +71,12 @@
 
   /* Usos de vídeo activos en un instante: superposiciones y capas de vídeo del plano visible (y del anterior si hay transición). */
   V.uses = (p, time) => {
+    /* en una transición entre escenas siguen haciendo falta los vídeos de la escena que sale, quietos en su último fotograma */
+    const c = MC.cutAt && MC.cutAt(p, time), now = usesAt(p, time);
+    if (c) usesAt(p, Math.max(0, c.t - 0.02)).forEach((u) => { if (!now.some((q) => q.key === u.key)) now.push(Object.assign(u, { play: false })); });
+    return now;
+  };
+  const usesAt = (p, time) => {
     const out = [], getA = (id) => MC.assets.get(id);
     (p.overlays || []).forEach((it) => {
       if (it.kind !== 'video' || it.visible === false) return;
@@ -99,7 +105,7 @@
     const live = new Set();
     V.uses(p, time).forEach((u) => {
       const e = V.el(u.key, u.asset); live.add(u.key);
-      if (!playing) { if (!e.paused) e.pause(); return; }
+      if (!playing || !u.play) { if (!e.paused) e.pause(); return; }
       if (e.readyState < 2) return;
       if (e.paused) { e.playbackRate = clamp(u.speed, 0.25, 4); e.currentTime = u.vt; e.play().catch(() => { /* sin permiso: se verá el último fotograma */ }); }
       else if (Math.abs(e.currentTime - u.vt) > 0.35) e.currentTime = u.vt;
@@ -107,6 +113,12 @@
     V.pool.forEach((e, k) => { if (!live.has(k) && !e.paused) e.pause(); });
   };
   /* ¿Hay que colocar algún vídeo? (parado) */
+  /* un fotograma como imagen (para congelarlo o guardarlo) */
+  V.grab = async (asset, vt) => {
+    const v = mkEl(asset.url); await whenReady(v, 8000); await seekTo(v, vt); await new Promise((r) => setTimeout(r, 30));
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); v.removeAttribute('src'); v.load();
+    return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('fotograma'))), 'image/png'));
+  };
   V.needsSeek = (p, time) => V.uses(p, time).some((u) => { const e = V.el(u.key, u.asset); return e.readyState < 2 || Math.abs(e.currentTime - u.vt) > 0.012; });
   /* Coloca todos los vídeos en su instante y espera al fotograma. Se usa al exportar y al mover el cabezal. */
   V.prepare = async (p, time) => {

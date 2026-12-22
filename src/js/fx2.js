@@ -75,7 +75,7 @@
       const res = mk(11, w, h), rg = res.getContext('2d'); rg.setTransform(1, 0, 0, 1, 0, 0); rg.globalCompositeOperation = 'source-over'; rg.globalAlpha = 1; rg.filter = 'none'; rg.imageSmoothingEnabled = true; rg.clearRect(0, 0, w, h);
       const al = fn({ src, sg, res, rg, w, h, u, I, f, a, k });
       rg.filter = 'none'; rg.globalCompositeOperation = 'source-over'; rg.globalAlpha = 1;
-      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.clip(); ctx.globalAlpha = clamp(al == null ? k : al, 0, 1); if (mode) ctx.globalCompositeOperation = mode; ctx.drawImage(res, x0, y0); ctx.restore();
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.beginPath(); ctx.rect(x0, y0, w, h); ctx.clip(); ctx.globalAlpha = clamp(al == null ? k : al, 0, 1); if (mode) ctx.globalCompositeOperation = mode; if (MC.fxOwn && f.type === 'slash') ctx.clearRect(x0, y0, w, h); ctx.drawImage(res, x0, y0); ctx.restore();
     };
   }
   /* promedio de copias desplazadas: desenfoque en una dirección */
@@ -88,9 +88,9 @@
     silhouette: POST(({ src, sg, rg, w, h, f }) => { const im = sg.getImageData(0, 0, w, h), d = im.data, th = f.thresh == null ? 0.45 : f.thresh, c = hexN(f.color || '#0b0b10'); for (let i = 0; i < d.length; i += 4) { const l = lumAt(d, i) > th; d[i] = l ? 255 : c[0]; d[i + 1] = l ? 255 : c[1]; d[i + 2] = l ? 255 : c[2]; d[i + 3] = 255; } rg.putImageData(im, 0, 0); }),
     slash: POST(({ src, rg, w, h, a, f, I }) => {
       const p = clamp(a / f.dur, 0, 1), th = (((f.angle == null ? -25 : f.angle) * Math.PI) / 180), dx = Math.cos(th), dy = Math.sin(th), nx = -dy, ny = dx, L = Math.hypot(w, h), gap = (f.gap == null ? 0.12 : f.gap) * w * Math.sin(Math.PI * p) * Math.min(I, 1.6), cx = w / 2, cy = h / 2;
-      rg.fillStyle = f.color || '#ffffff'; rg.fillRect(0, 0, w, h);
+      if (!MC.fxOwn) { rg.fillStyle = f.color || '#ffffff'; rg.fillRect(0, 0, w, h); }
       [1, -1].forEach((s) => { rg.save(); rg.beginPath(); rg.moveTo(cx - dx * L, cy - dy * L); rg.lineTo(cx + dx * L, cy + dy * L); rg.lineTo(cx + dx * L + nx * L * s, cy + dy * L + ny * L * s); rg.lineTo(cx - dx * L + nx * L * s, cy - dy * L + ny * L * s); rg.closePath(); rg.clip(); rg.drawImage(src, nx * s * gap / 2, ny * s * gap / 2); rg.restore(); });
-      rg.save(); rg.translate(cx, cy); rg.rotate(th); rg.fillStyle = 'rgba(255,255,255,' + Math.sin(Math.PI * p) * 0.9 + ')'; rg.fillRect(-L, -Math.max(1, gap * 0.04), L * 2, Math.max(2, gap * 0.08)); rg.restore();
+      rg.save(); rg.translate(cx, cy); rg.rotate(th); rg.fillStyle = 'rgba(255,255,255,' + Math.sin(Math.PI * p) * 0.9 + ')'; if (!MC.fxOwn) rg.fillRect(-L, -Math.max(1, gap * 0.04), L * 2, Math.max(2, gap * 0.08)); rg.restore();
     }),
     bloom: POST(({ src, rg, u, I, f }) => { rg.filter = 'blur(' + ((f.radius || 14) * u * Math.min(I, 2) * 1.2).toFixed(1) + 'px) brightness(1.25) contrast(1.2)'; rg.drawImage(src, 0, 0); }, 'screen'),
     heat: POST(({ src, rg, w, h, a, u, I, f }) => { const amp = 4 * u * I * (f.wave == null ? 1 : f.wave) * (w / 1000); rows(rg, src, w, h, Math.max(2, Math.round(2 * u)), (y) => Math.sin(y * 0.05 / Math.max(u, 0.3) + a * 5) * amp + Math.sin(y * 0.013 / Math.max(u, 0.3) + a * 2) * amp * 0.5); }),

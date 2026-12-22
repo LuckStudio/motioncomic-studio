@@ -106,11 +106,7 @@
     try { return await runOne(p, opt, onProgress, signal); } finally { MC.assets.useProxy(); }
   };
 
-  const download = (blob, name) => {
-    const a = h('a', { href: URL.createObjectURL(blob), download: name });
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 8000);
-  };
+  const download = (blob, name, ok) => MC.download(blob, name).then((r) => { if (r && ok) MC.toast(ok); return r; });
 
   /* Ventana de exportación. api: { project, time, shot, applyFormat(ratio,res) } */
   MC.openExport = (api) => {
@@ -177,7 +173,7 @@
       const still = h('button', { class: 'btn btn-s', type: 'button', onClick: () => {
         const sz = MC.frameSize(p.ratio, p.res), c = document.createElement('canvas'); c.width = sz.w; c.height = sz.h;
         MC.renderFrame(c.getContext('2d'), p, api.time(), MC.renderOpts(p, { lang: st.lang, subs: st.subs }));
-        c.toBlob((b) => { download(b, p.name.replace(/[^\p{L}\p{N}_\- ]+/gu, '') + '-portada.png'); MC.toast(t('Portada exportada', 'Cover exported')); }, 'image/png');
+        c.toBlob((b) => { download(b, p.name.replace(/[^\p{L}\p{N}_\- ]+/gu, '') + '-portada.png', t('Portada exportada', 'Cover exported')); }, 'image/png');
       } }, t('Portada (PNG)', 'Cover (PNG)'));
       let shown = '', bar = null, label = null;
       const showJob = () => {
@@ -203,12 +199,12 @@
           const items = job.items, first = items[0].result, mk = (u, r) => (r.kind === 'gif' ? h('img', { src: u, alt: '', style: { width: '100%', maxHeight: '40vh', objectFit: 'contain', background: '#000' } }) : r.kind === 'png' ? h('p', { class: 'cap' }, t('ZIP con un PNG por fotograma.', 'A ZIP with one PNG per frame.')) : r.kind === 'audio' ? h('audio', { src: u, controls: true, style: { width: '100%' } }) : h('video', { src: u, controls: true, style: { width: '100%', maxHeight: '40vh', background: '#000' } })), vid = mk(items[0].url, first);
           const rows = items.map((it) => h('div', { class: 'layer', style: { cursor: 'default' } }, h('span', { class: 'ln' }, it.label), h('span', { class: 'lz' }, it.result.W + '×' + it.result.H + ' · ' + (it.result.blob.size / 1e6).toFixed(1) + ' MB'),
             items.length > 1 && vid.src !== undefined ? h('button', { class: 'btn btn-s btn-sm', type: 'button', onClick: () => { vid.src = it.url; } }, t('Ver', 'View')) : null,
-            h('button', { class: 'btn btn-p btn-sm', type: 'button', onClick: () => { download(it.result.blob, it.file); MC.toast(t('Vídeo descargado', 'Video downloaded')); } }, MC.icon('download', 13), t('Descargar', 'Download'))));
+            h('button', { class: 'btn btn-p btn-sm', type: 'button', onClick: () => { download(it.result.blob, it.file, t('Archivo descargado', 'File downloaded')); } }, MC.icon('download', 13), t('Descargar', 'Download'))));
           MC.put(progress, h('div', { class: 'eyebrow' }, t('Listo', 'Done') + (items.length > 1 ? ' · ' + items.length + ' ' + t('formatos', 'formats') : '')), vid, h('div', { style: { display: 'grid', gap: '2px' } }, rows),
             first.kind === 'mp4' && first.codec !== 'H.264' ? h('p', { class: 'cap warn' }, t('Este navegador no codifica H.264, así que el vídeo está en VP9. Para subirlo a redes, exporta desde Chrome, Edge o Safari de escritorio.', 'This browser does not encode H.264, so the video is VP9. To upload it to social media, export from desktop Chrome, Edge or Safari.')) : null,
             first.kind === 'mp4' && first.audio === 'Opus' ? h('p', { class: 'cap warn' }, t('El audio está en Opus porque este navegador no codifica AAC. Algunas redes y reproductores lo rechazan: exporta desde Chrome, Edge o Safari de escritorio.', 'Audio is Opus because this browser cannot encode AAC. Some networks and players reject it: export from desktop Chrome, Edge or Safari.')) : null,
             ['mp4', 'webm'].includes(first.kind) && first.audio === 'sin' ? h('p', { class: 'cap warn' }, t('Este navegador no codifica audio: el vídeo se ha exportado sin sonido.', 'This browser does not encode audio: the video was exported without sound.')) : null,
-            h('div', { class: 'row-end' }, back, items.length > 1 ? h('button', { class: 'btn btn-p', type: 'button', onClick: async () => { for (const it of items) { download(it.result.blob, it.file); await new Promise((r) => setTimeout(r, 500)); } } }, MC.icon('download', 15), t('Descargar todos', 'Download all')) : null));
+            h('div', { class: 'row-end' }, back, items.length > 1 ? h('button', { class: 'btn btn-p', type: 'button', onClick: async () => { for (const it of items) { if (!(await download(it.result.blob, it.file))) break; await new Promise((r) => setTimeout(r, 500)); } } }, MC.icon('download', 15), t('Descargar todos', 'Download all')) : null));
         } else {
           MC.put(progress, h('p', { class: job.state === 'cancelled' ? 'cap' : 'cap bad' }, job.state === 'cancelled' ? t('Exportación cancelada.', 'Export cancelled.') : job.error || ''), back);
         }
@@ -237,7 +233,7 @@
       const srt = h('button', { class: 'btn btn-s', type: 'button', onClick: () => {
         const txt = MC.srt(p, st.lang);
         if (!txt) { MC.toast(t('Aún no hay subtítulos con texto.', 'There are no subtitles with text yet.')); return; }
-        download(new Blob([txt], { type: 'text/plain' }), p.name.replace(/[^\p{L}\p{N}_\- ]+/gu, '') + '-' + st.lang + '.srt'); MC.toast(t('Subtítulos exportados (SRT)', 'Subtitles exported (SRT)'));
+        download(new Blob([txt], { type: 'text/plain' }), p.name.replace(/[^\p{L}\p{N}_\- ]+/gu, '') + '-' + st.lang + '.srt', t('Subtítulos exportados (SRT)', 'Subtitles exported (SRT)'));
       } }, t('Subtítulos (SRT)', 'Subtitles (SRT)'));
       return [api.host ? null : h('button', { class: 'btn btn-g', type: 'button', onClick: () => { offJob(); close(); } }, t('Cerrar', 'Close')), hasSubs() ? srt : null, still, go];
     };

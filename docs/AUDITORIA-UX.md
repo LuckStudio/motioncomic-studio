@@ -25,11 +25,19 @@ Revisión hecha con el programa abierto, en 1440×900, 1180×820 (tableta) y 390
 | Clips | Nombres poco legibles | Sobre fondo oscuro |
 | Teléfono | «Exportar» cortado; sin nombres de pista | Caben |
 
-## Pendiente, por orden de importancia
+## Arreglado en la 0.33
 
-1. **Barra del visor en el teléfono**: hay que desplazarla para llegar a «Ayudas» y a la calidad.
-2. **Propiedades muy largas**: la pestaña «Básico» de un clip reúne 15 controles; convendría dejar los cinco más usados y plegar el resto.
-3. **Panel Capas pequeño** por pistas: enseña lo mismo que «Clips». Se podría quitar en ese modo y dar ese sitio a las propiedades.
-4. **Estilo, Aspecto y Proyecto** son tres pestañas con ajustes generales parecidos; podrían ser una.
-5. **Inicio**: las vistas de proyectos de la maqueta siguen sin hacerse.
-6. **Transiciones entre escenas** por pistas: hay que ponerlas clip a clip; en CapCut se ponen en el corte.
+Barra del visor en el teléfono, propiedades del clip demasiado largas, panel Capas repetido por pistas, vistas del inicio, transiciones en el corte y descargas dentro del enlace de Claude.
+
+## Hecho en la 0.34
+
+Las siete propuestas que quedaban: plantillas de escena, efectos en un clip suelto, cortes a la música por pistas, copiar y pegar, curva y pausa del movimiento, congelar un fotograma y una sola pestaña «Proyecto y estilo». Además, toda la biblioteca de sonidos rehecha y tratamiento de sonido por clip.
+
+## Qué conviene mirar después
+
+| Orden | Propuesta | Qué aporta |
+|---|---|---|
+| 1 | **Escuchar la biblioteca** y apuntar qué sonidos no convencen | Aquí solo se han podido medir, no oír |
+| 2 | **Animar el volumen** de un clip con puntos en la línea de tiempo | Subidas y bajadas de música sin cortar |
+| 3 | **Velocidad variable** en vídeo (cámara lenta con curva) | Muy usado en CapCut junto a congelar |
+| 4 | **Miniatura** en las plantillas de escena | Reconocerlas de un vistazo |

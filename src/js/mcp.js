@@ -38,7 +38,7 @@
     async new_project(a) {
       if (!(await confirmAction(t('Crear el proyecto «' + a.name + '» (' + a.ratio + ', ' + a.res + ')', 'Create project “' + a.name + '” (' + a.ratio + ', ' + a.res + ')')))) throw new Error('El usuario rechazó la acción.');
       const byTracks = a.tl === 'free' && (a.mode || 'free') === 'free'; const p = MC.newProject({ name: a.name, ratio: a.ratio, res: a.res, zoom: 1.5, tl: byTracks ? 'free' : 'classic' }); p.mode = a.mode || 'free';
-      if (byTracks) { p.otracks = MC.freeTrackSet(3); MC.syncFree(p); }
+      if (byTracks) { p.otracks = MC.freeTrackSet(MC.NTRACKS); MC.syncFree(p); }
       const style = MC.myStyle && MC.myStyle.get(); if (style) MC.applyStyle(p, style);
       await MC.db.put('projects', p); document.querySelectorAll('.scrim').forEach((n) => n.remove());
       await MC.app.openProject(p); await waitStudio(p.id);

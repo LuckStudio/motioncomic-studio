@@ -945,3 +945,32 @@ html:not([data-compact="1"]) .tl-head:not([data-tight="0"]) [data-tb="more"] { d
   .s-tabs button { padding: 10px 8px; gap: 5px; font-size: 13px; flex: 1 1 auto; justify-content: center; } .s-tabs button svg { width: 15px; height: 15px; }
   html[data-marks="1"] .rail button[aria-selected="true"] { box-shadow: none; }
 }
+
+/* ---------- 0.33: cortes, panel Capas plegado, vistas del inicio, barra del visor en el teléfono ---------- */
+.cutmk { position: absolute; top: 50%; width: 24px; height: 24px; margin: -12px 0 0 -13px; padding: 0; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; z-index: 5; }
+.cutmk i { width: 13px; height: 13px; transform: rotate(45deg); background: var(--panel); border: 2px solid var(--fg); transition: transform .15s; }
+.cutmk:hover i, .cutmk:focus-visible i { transform: rotate(45deg) scale(1.25); } .cutmk.on i { background: var(--warn); }
+html[data-touch="1"] .cutmk { width: 40px; height: 40px; margin: -20px 0 0 -21px; }
+.sidecol > .p-layers.mini { flex: 0 0 auto; min-height: 0; } html:not([data-compact="1"]) .p-layers.mini .pbody { display: none; } html[data-compact="1"] .layfold { display: none; } .layfold { flex: none; margin-left: -8px; } .layfold[hidden] { display: none; }
+.fxadvb { display: grid; gap: 14px; padding-top: 10px; }
+.ovmenu .phq { display: none; }
+.card .pin { color: var(--accent); margin-right: 6px; vertical-align: -2px; }
+.grid[data-view="poster"] { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.grid[data-view="poster"] .thumb { aspect-ratio: 9 / 16; } .grid[data-view="poster"] .meta:nth-child(2) > :last-child { display: none; }
+.grid[data-view="list"] { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.grid[data-view="list"] .card { grid-template: auto / 96px minmax(0, 1fr); align-items: center; } .grid[data-view="list"] .thumb { aspect-ratio: 4 / 3; }
+.grid[data-view="list"] .info { grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px 20px; padding: 8px 64px 8px 14px; } .grid[data-view="list"] .more { top: 50%; margin-top: -18px; }
+.grid[data-view="list"] .confirm { grid-column: 1 / -1; }
+@media (max-width: 700px) {
+  .grid[data-view="poster"] { grid-template-columns: repeat(2, minmax(0, 1fr)); } .grid[data-view="list"] .info { grid-template-columns: minmax(0, 1fr); }
+  .ovmenu { position: fixed; left: 8px; right: 8px; bottom: 64px; max-height: 70vh; overflow: auto; z-index: 80; }
+  .vbar .vqual, .vbar .reclab { display: none; } .ovmenu .phq { display: grid; gap: 6px; padding: 8px 10px; }
+}
+
+/* botón ocupado: se está generando algo */
+.btn.busy{position:relative;color:transparent!important}
+.btn.busy>*{opacity:0}
+.btn.busy::after{content:'';position:absolute;inset:0;margin:auto;width:14px;height:14px;border-radius:50%;border:2px solid var(--accent-2,#fff);border-right-color:transparent;animation:mcspin .8s linear infinite}
+@keyframes mcspin{to{transform:rotate(1turn)}}
+:root[data-motion="reduce"] .btn.busy::after{animation-duration:3s}
+.svar{min-width:30px;font-variant-numeric:tabular-nums}

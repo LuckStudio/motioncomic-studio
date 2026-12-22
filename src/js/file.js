@@ -22,8 +22,7 @@
   };
   MC.downloadProjectFile = async (p, onProgress) => {
     const blob = await MC.saveProjectFile(p, onProgress);
-    MC.download(blob, p.name.replace(/[^\p{L}\p{N}_\- ]+/gu, '').trim() + '.motioncomic');
-    return blob.size;
+    return (await MC.download(blob, p.name.replace(/[^\p{L}\p{N}_\- ]+/gu, '').trim() + '.motioncomic')) ? blob.size : 0;
   };
   /* Abre un .motioncomic (o la copia de seguridad JSON antigua) y lo añade a tus proyectos. */
   MC.openProjectFile = async (file) => {

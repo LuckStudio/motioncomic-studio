@@ -36,6 +36,6 @@
     return list.map((f) => ({ type: f.type, start: Math.round((f.start - t0) * 100) / 100, dur: f.dur, intensity: f.intensity, color: f.color, angle: f.angle || 0 }));
   };
   MC.applyFx = (shot, stack, at) => {
-    stack.forEach((q) => { const f = MC.newFx(q.type, at + q.start); Object.assign(f, { dur: q.dur, intensity: q.intensity, color: q.color, angle: q.angle }); shot.fx.push(f); });
+    stack.forEach((q) => { const f = MC.newFx(q.type, at + q.start); Object.assign(f, { dur: q.dur, intensity: q.intensity, color: q.color, angle: q.angle }); shot.fx = (shot.fx || []).concat([f]); });
   };
 })();
