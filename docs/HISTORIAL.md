@@ -411,3 +411,13 @@ Pendiente conocido: las capas de un PSD en modo Página entran aplanadas, el efe
 - Reemplazar el archivo de un clip, propiedades plegadas, panel Capas plegado, barra del visor en el teléfono, vistas del inicio y proyectos fijados (`pin`).
 - Antes, mirar la pestaña de transiciones dejaba datos vacíos en el clip; ahora solo se guarda al elegir. La tarjeta del inicio contaba planos internos en los proyectos por pistas; ahora cuenta clips.
 - Las descargas se han probado con una imitación del visor de Claude, no dentro del visor real.
+
+## Sonido nuevo, plantillas y edición por pistas (versión 0.34)
+
+- **Motor de sonido** (`synth.js`): `OfflineAudioContext`, azar con semilla, salas por convolución, sonoridad BS.1770, limitador con anticipación y refuerzo de armónicos en los graves. Objetivos: efectos −13 LUFS momentáneos, música −17 y ambientes −24 integrados. Los identificadores antiguos se conservan.
+- Cada sonido de la biblioteca es un recurso con nombre fijo (`lib-id-versión-1`): no se guarda dos veces y, si falta, se genera. El proyecto de ejemplo se crea sin sonido y lo genera en segundo plano, para no alargar el primer arranque.
+- Clips de audio: `lib`, `vr` (versión), `afx` y `afxK` (efecto y cantidad), `tone` (semitonos, WSOLA), `pan`, `filled`.
+- `scenes.js`: portapapeles (`mc.clipb`), plantillas (`mc.sctpl`) y `toBeat`. Clips: `fx`, `pxCurve`, `pxHold0` y `pxHold1`.
+- `MC.fxHost` presenta un clip suelto como un plano para reutilizar todos los efectos. Los que rehacen la imagen entera (glitch, destello, neón, película antigua…) se limitan a la silueta del clip (`KEEP` en `fx.js`).
+- Probado con Playwright: medidas de los 115 sonidos (sin errores numéricos, picos por debajo de 0,93, ambientes sin salto), tono exacto (220 a 440 Hz), alargado, copiar entre proyectos, plantillas, cortes, congelar un vídeo WebM, efectos en un clip y las pruebas de las versiones anteriores.
+- Sin probar: cómo suenan de oído (solo medidas y espectrogramas) y la exportación a MP4 (el navegador de pruebas no lleva H.264).

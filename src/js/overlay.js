@@ -113,6 +113,12 @@
     V.pool.forEach((e, k) => { if (!live.has(k) && !e.paused) e.pause(); });
   };
   /* ¿Hay que colocar algún vídeo? (parado) */
+  /* un fotograma como imagen (para congelarlo o guardarlo) */
+  V.grab = async (asset, vt) => {
+    const v = mkEl(asset.url); await whenReady(v, 8000); await seekTo(v, vt); await new Promise((r) => setTimeout(r, 30));
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0); v.removeAttribute('src'); v.load();
+    return new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('fotograma'))), 'image/png'));
+  };
   V.needsSeek = (p, time) => V.uses(p, time).some((u) => { const e = V.el(u.key, u.asset); return e.readyState < 2 || Math.abs(e.currentTime - u.vt) > 0.012; });
   /* Coloca todos los vídeos en su instante y espera al fotograma. Se usa al exportar y al mover el cabezal. */
   V.prepare = async (p, time) => {

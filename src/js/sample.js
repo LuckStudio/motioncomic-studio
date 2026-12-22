@@ -161,9 +161,9 @@
     const p = MC.newProject({ name: en ? 'Example project · Page mode' : 'Proyecto de ejemplo · Modo Página', ratio: '9:16', res: '1080p', zoom: 1.5 });
     p.mode = 'page'; p.dir = 'ltr';
     p.shots = [MC.pageShot(p, asset, 'ltr', en ? 'Page 1' : 'Página 1')];
-    const a = await MC.audio.add(MC.audio.wav(await MC.audio.renderLibrary(MC.audio.LIBRARY.find((x) => x.id === 'aventura'))), (en ? 'Music · Adventure' : 'Música · Aventura') + '.wav');
+    const a = MC.audio.libRef(MC.audio.LIBRARY.find((x) => x.id === 'aventura')); /* la música se genera después, sin hacer esperar */
     MC.finalizePages(p);
-    const cl = MC.audio.newClip('musica', a, 0); cl.dur = Math.min(a.dur, p.shots[0].duration); cl.vol = 0.8; cl.fadeOut = 1.5; p.clips.push(cl);
+    const cl = MC.audio.newClip('musica', a, 0); cl.lib = 'aventura'; cl.dur = Math.min(a.dur, p.shots[0].duration); cl.vol = 0.8; cl.fadeOut = 1.5; p.clips.push(cl);
     p.thumb = MC.makeThumb(p); p.sample = true; p.samplePage = true;
     return p;
   };
@@ -190,8 +190,8 @@
     /* audio de ejemplo generado por código: música de fondo y dos efectos en los cambios de plano */
     const lib = (id) => MC.audio.LIBRARY.find((x) => x.id === id), starts = MC.shotStarts(p), total = MC.totalTime(p);
     const put = async (id, track, start, opts) => {
-      const it = lib(id), a = await MC.audio.add(MC.audio.wav(await MC.audio.renderLibrary(it)), (en ? it.en : it.es) + '.wav');
-      const c = MC.audio.newClip(track, a, start); Object.assign(c, opts || {}); p.clips.push(c);
+      const it = lib(id), a = MC.audio.libRef(it);
+      const c = MC.audio.newClip(track, a, start); c.lib = id; Object.assign(c, opts || {}); p.clips.push(c);
     };
     await put('noche', 'musica', 0, { dur: Math.min(total, 16), vol: 0.9, fadeIn: 0.8, fadeOut: 1.8 });
     await put('whoosh', 'sfx', Math.max(0, starts[1] - 0.15), { vol: 0.8 });

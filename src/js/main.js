@@ -39,6 +39,7 @@
     const splash = MC.splash.start();
     await MC.db.ready();
     // primera vez: proyecto de ejemplo ya cargado
+    let first = false;
     if (!MC.store.get('seeded5', '')) {
       const existing = await MC.db.all('projects');
       if (!existing.some((q) => q.sampleV === 4)) {
@@ -47,13 +48,15 @@
       if (!existing.some((q) => q.samplePage)) {
         try { const p = await MC.createPageSample(MC.lang); await MC.db.put('projects', p); } catch (e) { console.error(e); }
       }
-      MC.store.set('seeded5', '1');
+      MC.store.set('seeded5', '1'); first = true;
     }
     window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); MC.installEvt = e; if (!MC.studioApi) MC.app.render(); });
     window.addEventListener('appinstalled', () => { MC.installEvt = null; });
     await splash.ready;
     await MC.app.render();
     splash.hide();
+    /* los sonidos del ejemplo se preparan con el inicio ya a la vista */
+    if (first) setTimeout(async () => { for (const id of ['noche', 'whoosh', 'explosion', 'aventura']) { try { const a = 'lib-' + id + '-0-1'; if (!(await MC.db.get('assets', a))) await MC.audio.fromLib(a); } catch (e) { /* se generará al abrirlo */ } } }, 1500);
     if (autoZoom) setTimeout(() => MC.toast(t('Hemos puesto la interfaz al ', 'We set the interface to ') + Math.round(autoZoom * 100) + t(' % para tu tablet. Puedes cambiarlo en Preferencias.', '% for your tablet. You can change it in Preferences.'), { label: t('Cambiar', 'Change'), onClick: () => MC.openPrefs(), ms: 10000 }), 600);
     if (/[?&]new=1/.test(location.search)) { history.replaceState(null, '', location.pathname + location.hash); MC.newProjectDialog(); }
     if (MC.update) MC.update.start();

@@ -29,14 +29,15 @@ Revisión hecha con el programa abierto, en 1440×900, 1180×820 (tableta) y 390
 
 Barra del visor en el teléfono, propiedades del clip demasiado largas, panel Capas repetido por pistas, vistas del inicio, transiciones en el corte y descargas dentro del enlace de Claude.
 
-## Qué conviene mejorar o ampliar después
+## Hecho en la 0.34
+
+Las siete propuestas que quedaban: plantillas de escena, efectos en un clip suelto, cortes a la música por pistas, copiar y pegar, curva y pausa del movimiento, congelar un fotograma y una sola pestaña «Proyecto y estilo». Además, toda la biblioteca de sonidos rehecha y tratamiento de sonido por clip.
+
+## Qué conviene mirar después
 
 | Orden | Propuesta | Qué aporta |
 |---|---|---|
-| 1 | **Plantillas de escena**: guardar una escena (pistas, movimiento, transición, textos) y rellenarla con otras ilustraciones | Montar un capítulo repitiendo tu forma de trabajar |
-| 2 | **Efectos directamente sobre un clip suelto** por pistas; hoy hay que agruparlo o usar una capa de ajuste | Un paso menos en algo muy habitual |
-| 3 | **Ajustar los cortes a la música**: llevar los cortes a los pulsos que ya se marcan con B | Ritmo sin mover clips uno a uno |
-| 4 | **Copiar y pegar clips** (Ctrl+C, Ctrl+V), también entre proyectos | Reutilizar escenas; hoy solo se duplica |
-| 5 | **Curva y pausa del movimiento** de la escena: arrancar suave o quedarse quieta un momento | Más control del parallax sin fotogramas clave |
-| 6 | **Congelar un fotograma** de un vídeo y ponerlo como imagen | Muy usado en CapCut para remarcar un momento |
-| 7 | **Unir Estilo, Aspecto y Proyecto** en una sola pestaña | Menos sitios donde buscar un ajuste general |
+| 1 | **Escuchar la biblioteca** y apuntar qué sonidos no convencen | Aquí solo se han podido medir, no oír |
+| 2 | **Animar el volumen** de un clip con puntos en la línea de tiempo | Subidas y bajadas de música sin cortar |
+| 3 | **Velocidad variable** en vídeo (cámara lenta con curva) | Muy usado en CapCut junto a congelar |
+| 4 | **Miniatura** en las plantillas de escena | Reconocerlas de un vistazo |

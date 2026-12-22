@@ -57,15 +57,17 @@
       case 'down': r = [K(0, -0.06 * i, 1.06), K(0, 0.06 * i, 1.06)]; break;
       default: r = [K(-0.05 * i * side, 0, 1.02), K(0.05 * i * side, 0, 1.02 + 0.13 * i)];
     }
-    return { preset: 'none', intensity: 1, curve: 'smooth', from: r[0], to: r[1], shake: 0, path: null, dolly: 0 };
+    return { preset: 'none', intensity: 1, curve: sc.base.pxCurve || 'smooth', from: r[0], to: r[1], shake: 0, path: null, dolly: 0 };
   };
+  /* instante del recorrido: con «quieta al principio» o «al final», el movimiento se hace en lo que queda en medio */
+  A.clock = (sc, t, D) => { let a = Math.max(0, sc.base.pxHold0 || 0), b = Math.max(0, sc.base.pxHold1 || 0); if (!a && !b) return t; const m = D - 0.3; if (a + b > m) { const k = Math.max(0, m) / (a + b); a *= k; b *= k; } return clamp((t - a) / Math.max(0.1, D - a - b), 0, 1) * D; };
   /* desplazamiento y escala que pone la cámara en un clip en un instante */
   const place = (it, asset, o, z, cam) => { const g = MC.layerGeom({ z, px: it.px }, asset, cam, o); return { zl: g.zl, ox: cam.x * g.fx, oy: cam.y * g.fy }; };
   A.at = (p, it, asset, o, time) => {
     if (!A.on(p) || it.pxOff) return null;
     const sc = A.scene(p, it); if (!sc.moving) return null;
     const cut = sc.base.pxCut, shot = { camera: A.camera(p, sc), duration: Math.max(0.1, cut ? cut.dur : sc.base.dur) }, z = A.zOf(sc, it), W = o.W, H = o.H;
-    const q = place(it, asset, o, z, MC.camAt(shot, clamp(time - sc.base.start + (cut ? cut.at : 0), 0, shot.duration), false));
+    const q = place(it, asset, o, z, MC.camAt(shot, A.clock(sc, clamp(time - sc.base.start + (cut ? cut.at : 0), 0, shot.duration), shot.duration), false));
     /* si en reposo cubre el encuadre, se agranda lo justo para que el movimiento no enseñe sus bordes */
     const b0 = Math.min(W / asset.w, H / asset.h) * (it.scale == null ? 1 : it.scale), w = asset.w * b0, h = asset.h * b0, x = (it.x || 0) * W, y = (it.y || 0) * H;
     let k = 1;

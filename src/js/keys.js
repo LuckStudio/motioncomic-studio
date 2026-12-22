@@ -23,6 +23,9 @@
     { id: 'addBubble', g: 'edit', es: 'Añadir un bocadillo', en: 'Add a speech bubble' },
     { id: 'save', g: 'edit', es: 'Guardar ahora', en: 'Save now' },
     { id: 'duplicate', g: 'edit', es: 'Duplicar lo seleccionado', en: 'Duplicate selection' },
+    { id: 'copy', g: 'edit', es: 'Copiar los clips elegidos (también para otro proyecto)', en: 'Copy the picked clips (also for another project)' },
+    { id: 'cutClips', g: 'edit', es: 'Cortar los clips elegidos (copiar y quitar)', en: 'Cut the picked clips (copy and remove)' },
+    { id: 'paste', g: 'edit', es: 'Pegar los clips en el cabezal', en: 'Paste the clips at the playhead' },
     { id: 'selectAll', g: 'edit', es: 'Seleccionar todos los clips', en: 'Select all clips' },
     { id: 'marker', g: 'edit', es: 'Añadir un marcador con nota', en: 'Add a marker with a note' },
     { id: 'tapBeat', g: 'edit', es: 'Marcar un pulso musical', en: 'Mark a music beat' },
@@ -48,7 +51,7 @@
     motioncomic: {
       play: ['Space'], pause: ['K'], forward: ['L'], back1: ['J'], stepBack: ['ArrowLeft'], stepFwd: ['ArrowRight'], secBack: ['Shift+ArrowLeft'], secFwd: ['Shift+ArrowRight'],
       start: ['Home'], end: ['End'], prevShot: ['['], nextShot: [']'], split: ['S'], delete: ['Delete', 'Backspace'], undo: ['Ctrl+Z'], redo: ['Ctrl+Shift+Z', 'Ctrl+Y'],
-      addBubble: ['T'], save: ['Ctrl+S'], duplicate: ['Ctrl+D', 'Ctrl+J'], selectAll: ['Ctrl+A'], marker: ['M'], tapBeat: ['B'], viewSwitch: ['C'], fullscreen: ['F'], zoomIn: ['=', 'Plus'], zoomOut: ['-'], export: ['Ctrl+E'], help: ['?'], keys: ['Ctrl+/'],
+      addBubble: ['T'], save: ['Ctrl+S'], duplicate: ['Ctrl+D', 'Ctrl+J'], copy: ['Ctrl+C'], cutClips: ['Ctrl+X'], paste: ['Ctrl+V'], selectAll: ['Ctrl+A'], marker: ['M'], tapBeat: ['B'], viewSwitch: ['C'], fullscreen: ['F'], zoomIn: ['=', 'Plus'], zoomOut: ['-'], export: ['Ctrl+E'], help: ['?'], keys: ['Ctrl+/'],
       selectTool: ['V'], blade: ['X'], trimStart: ['Q'], trimEnd: ['W'], snap: ['N'], keyframe: ['I'], groupClips: ['Ctrl+G'], ungroupClips: ['Ctrl+Shift+G'],
     },
   };

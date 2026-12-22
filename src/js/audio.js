@@ -41,7 +41,7 @@
   A.load = async (id) => {
     if (buffers.has(id)) return buffers.get(id);
     const rec = await MC.db.get('assets', id);
-    if (!rec) return null;
+    if (!rec) return A.fromLib(id);
     const src = rec.src ? await MC.db.get('assets', rec.src) : rec;
     if (!src || !src.blob) return null;
     const buffer = await decode(await src.blob.arrayBuffer());
@@ -50,6 +50,42 @@
     return a;
   };
   A.newClip = (track, asset, start) => ({ id: MC.uid(), track, assetId: asset.id, name: asset.name.replace(/\.[a-z0-9]+$/i, ''), start: Math.max(0, start), offset: 0, dur: asset.dur, vol: 1, fadeIn: 0, fadeOut: 0 });
+
+  /* ---------- tratamiento de cada clip: sitio (izquierda o derecha), tono y efecto ---------- */
+  A.FX = [['', 'Natural', 'Natural'], ['clara', 'Voz más clara', 'Clearer voice'], ['telefono', 'Teléfono', 'Telephone'], ['radio', 'Radio antigua', 'Old radio'], ['megafono', 'Megáfono', 'Megaphone'], ['pensar', 'Pensamiento', 'Inner thought'], ['sala', 'Habitación', 'Room'], ['iglesia', 'Sala grande', 'Large hall'], ['cueva', 'Cueva', 'Cave'], ['pared', 'Detrás de una pared', 'Behind a wall'], ['agua', 'Bajo el agua', 'Under water'], ['robot', 'Robot', 'Robot'], ['eco', 'Eco', 'Echo']];
+  /* devuelve el nodo de entrada de la cadena; k = intensidad (0 a 1) */
+  A.fxChain = (ac, type, k, dest) => {
+    const Y = MC.synth, F = (ty, f, q, g) => { const b = ac.createBiquadFilter(); b.type = ty; b.frequency.value = f; if (q) b.Q.value = q; if (g != null) b.gain.value = g; return b; }, G = (x) => { const g = ac.createGain(); g.gain.value = x; return g; };
+    const inp = G(1), dry = G(1 - k), wet = G(k); inp.connect(dry); dry.connect(dest); wet.connect(dest); const line = (...n) => { let c = inp; n.forEach((x) => { c.connect(x); c = x; }); c.connect(wet); };
+    const rev = (room, amt, pre) => { const c = ac.createConvolver(); c.normalize = true; c.buffer = Y.ir(ac, room, ac.sampleRate); const g = G(amt * k); let s = inp; if (pre) { s.connect(pre); s = pre; } s.connect(c); c.connect(g); g.connect(dest); dry.gain.value = 1; };
+    if (type === 'clara') { const c = ac.createDynamicsCompressor(); c.threshold.value = -26; c.ratio.value = 3.2; c.attack.value = 0.004; c.release.value = 0.16; line(F('highpass', 85), F('peaking', 260, 1, -3), F('peaking', 3200, 0.9, 4.5), F('highshelf', 8500, 0, 2.5), c, G(1.15)); }
+    else if (type === 'telefono') line(F('highpass', 420, 0.9), F('highpass', 380), F('lowpass', 3100, 0.9), F('peaking', 1500, 1, 6), Y.drive(ac, 2), G(0.9));
+    else if (type === 'radio') line(F('highpass', 320), F('lowpass', 4200), F('peaking', 1900, 1.2, 7), Y.drive(ac, 4), F('lowpass', 5000), G(0.6));
+    else if (type === 'megafono') { line(F('highpass', 520), F('peaking', 1700, 1.6, 10), Y.drive(ac, 7), F('lowpass', 4300), G(0.55)); const g = G(0.18 * k), c = ac.createConvolver(); c.buffer = Y.ir(ac, 'calle', ac.sampleRate); inp.connect(c); c.connect(g); g.connect(dest); }
+    else if (type === 'pensar') { rev('salon', 0.6, F('highpass', 260)); }
+    else if (type === 'sala') rev('sala', 0.55); else if (type === 'iglesia') rev('salon', 0.75); else if (type === 'cueva') rev('cueva', 0.95);
+    else if (type === 'pared') line(F('lowpass', 520, 0.5), F('lowpass', 700), G(1.25));
+    else if (type === 'agua') { const l = F('lowpass', 480, 3), o = ac.createOscillator(), g = G(160); o.frequency.value = 0.8; o.connect(g); g.connect(l.frequency); o.start(); line(l, F('lowpass', 900), G(1.3)); }
+    else if (type === 'robot') { const m = G(0), o = ac.createOscillator(); o.type = 'square'; o.frequency.value = 72; o.connect(m.gain); o.start(); const d = ac.createDelay(0.05); d.delayTime.value = 0.011; const fb = G(0.55); d.connect(fb); fb.connect(d); line(m, d, F('highpass', 160), F('peaking', 1800, 1, 5), G(1)); }
+    else if (type === 'eco') { dry.gain.value = 1; const d = ac.createDelay(1), fb = G(0.42), g = G(0.55 * k); d.delayTime.value = 0.32; inp.connect(d); const l = F('lowpass', 3000); d.connect(l); l.connect(fb); fb.connect(d); l.connect(g); g.connect(dest); }
+    else { dry.gain.value = 1; }
+    return inp;
+  };
+  /* cambia el tono sin cambiar la duración: se remuestrea y se recompone con trozos solapados que encajan (WSOLA) */
+  const tuned = new Map();
+  A.shiftPitch = (buf, semi) => {
+    const r = Math.pow(2, semi / 12), sr = buf.sampleRate, n = buf.length, chs = MC.synth.chans(buf), H = Math.round(sr * 0.022), W = H * 2, S = Math.round(sr * 0.009), out = new AudioBuffer({ numberOfChannels: chs.length, length: n, sampleRate: sr });
+    const m = Math.floor(n / r), rs = chs.map((c) => { const y = new Float32Array(m + W + S + 2); for (let i = 0; i < m; i++) { const x = i * r, k = Math.floor(x), f = x - k; y[i] = c[k] * (1 - f) + (c[k + 1] || 0) * f; } return y; }), ref = rs[0], win = new Float32Array(W); for (let i = 0; i < W; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / W);
+    const od = chs.map((q, c) => out.getChannelData(c)); let prev = 0;
+    for (let o = -H, first = true; o < n; o += H) {
+      const want = Math.round((o / n) * m); let best = Math.max(0, want);
+      if (!first) { const tail = prev + H; let bs = -Infinity; for (let d = -S; d <= S; d += 6) { const s = want + d; if (s < 0 || s + W >= ref.length) continue; let cc = 0, en = 1e-6; for (let i = 0; i < H; i += 6) { const a = ref[tail + i] || 0, b = ref[s + i]; cc += a * b; en += b * b; } cc /= Math.sqrt(en); if (cc > bs) { bs = cc; best = s; } } }
+      for (let c = 0; c < od.length; c++) for (let i = 0; i < W; i++) { const j = o + i; if (j >= 0 && j < n) od[c][j] += (rs[c][best + i] || 0) * win[i]; }
+      prev = best; first = false;
+    }
+    return out;
+  };
+  A.bufferOf = (c) => { const a = buffers.get(c.assetId); if (!a) return null; if (!c.tone) return a.buffer; const key = c.assetId + ':' + c.tone; if (!tuned.has(key)) { if (tuned.size > 14) tuned.delete(tuned.keys().next().value); tuned.set(key, A.shiftPitch(a.buffer, c.tone)); } return tuned.get(key); };
 
   /* Voz habla -> la música baja sola. */
   const voiceSpans = (p) => {
@@ -86,8 +122,10 @@
       const skip = Math.max(0, from - c.start), len = Math.min(c.dur - skip, a.buffer.duration - c.offset - skip);
       if (len <= 0) return;
       const src = ac.createBufferSource(), cg = ac.createGain(), when = base + Math.max(0, c.start - from);
-      src.buffer = a.buffer;
-      src.connect(cg); cg.connect(tg[c.track] || dest);
+      src.buffer = A.bufferOf(c);
+      let bus = tg[c.track] || dest; if (c.pan) { const pn = ac.createStereoPanner(); pn.pan.value = Math.max(-1, Math.min(1, c.pan)); pn.connect(bus); bus = pn; }
+      if (c.afx) bus = A.fxChain(ac, c.afx, c.afxK == null ? 1 : c.afxK, bus);
+      src.connect(cg); cg.connect(bus);
       const fi = c.fadeIn || 0, fo = c.fadeOut || 0, v = c.vol == null ? 1 : c.vol;
       cg.gain.setValueAtTime(fi > 0 && skip < fi ? (v * skip) / fi : v, when);
       if (fi > 0 && skip < fi) cg.gain.linearRampToValueAtTime(v, when + (fi - skip));
@@ -98,14 +136,15 @@
     return { stop() { sources.forEach((s) => { try { s.stop(); } catch (e) { /* ya parado */ } }); } };
   };
 
-  let playing = null;
+  let playing = null, limiter = null;
   A.play = (p, from) => {
     A.stop();
     if (!(p.clips || []).length) return;
     try {
       const ac = live();
       if (ac.state === 'suspended') ac.resume();
-      playing = A.schedule(ac, ac.destination, p, from, ac.currentTime + 0.06);
+      if (!limiter) { limiter = ac.createDynamicsCompressor(); limiter.threshold.value = -2; limiter.knee.value = 0; limiter.ratio.value = 20; limiter.attack.value = 0.002; limiter.release.value = 0.09; limiter.connect(ac.destination); } /* sin saturar cuando suenan muchas cosas a la vez */
+      playing = A.schedule(ac, limiter, p, from, ac.currentTime + 0.06);
     } catch (e) { console.warn('audio', e); }
   };
   A.stop = () => { if (playing) { playing.stop(); playing = null; } A.meters = null; };
@@ -122,21 +161,19 @@
     const s = ac.createBufferSource(); s.buffer = buffer; s.connect(ac.destination); s.start(); return s;
   };
 
-  /* Mezcla final para exportar: estéreo a 48 kHz, con normalización opcional. */
+  /* Mezcla final para exportar: estéreo a 48 kHz, con normalización opcional y siempre sin saturar. */
   A.mixdown = async (p, from, to, normalize) => {
+    await Promise.all((p.clips || []).filter((c) => !buffers.has(c.assetId)).map((c) => A.load(c.assetId).catch(() => null))); /* lo que aún se estuviera generando */
     if (!(p.clips || []).some((c) => buffers.has(c.assetId) && c.start < to && c.start + c.dur > from)) return null;
     const sr = 48000, ac = new OfflineAudioContext(2, Math.ceil((to - from) * sr), sr);
     A.schedule(ac, ac.destination, p, from, 0, to);
     const out = await ac.startRendering();
-    if (normalize) {
-      let peak = 0, sum = 0, n = 0;
-      for (let c = 0; c < out.numberOfChannels; c++) { const d = out.getChannelData(c); for (let i = 0; i < d.length; i++) { const v = Math.abs(d[i]); if (v > peak) peak = v; sum += d[i] * d[i]; n++; } }
-      const rms = Math.sqrt(sum / Math.max(1, n));
-      if (rms > 1e-4) {
-        const gain = Math.min(0.158 / rms, 0.89 / peak, 4); // objetivo ≈ -16 dBFS RMS, sin pasar de -1 dBFS de pico
-        for (let c = 0; c < out.numberOfChannels; c++) { const d = out.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] *= gain; }
-      }
+    const chs = MC.synth.chans(out);
+    if (normalize) { /* sonoridad pedida por TikTok, Instagram, YouTube…: -14 LUFS, con limitador para no pasar de -1 dB */
+      const L = MC.synth.loudness(chs, sr).i; if (L > -60) { const g = Math.pow(10, Math.max(-20, Math.min(12, -14 - L)) / 20); chs.forEach((d) => { for (let i = 0; i < d.length; i++) d[i] *= g; }); }
     }
+    MC.synth.limit(chs, sr, normalize ? 0.89 : 0.98);
+    if (normalize) { /* si el limitador se ha comido volumen, se recupera con una segunda pasada corta */ const L = MC.synth.loudness(chs, sr).i; if (L > -30 && L < -14.8) { const g = Math.pow(10, Math.min(4, -14 - L) / 20); chs.forEach((d) => { for (let i = 0; i < d.length; i++) d[i] *= g; }); MC.synth.limit(chs, sr, 0.89); } }
     return out;
   };
 
@@ -166,6 +203,42 @@
     return true;
   };
 
+  /* ---------- sonidos de la biblioteca y duración a medida ---------- */
+  /* cada sonido de la biblioteca es un único recurso con nombre fijo: usarlo veinte veces no ocupa veinte veces, y si falta se vuelve a generar */
+  const LIBV = 1, making = new Map();
+  A.libRef = (it, vr) => ({ id: 'lib-' + it.id + '-' + (vr || 0) + '-' + LIBV, name: MC.t(it.es, it.en), dur: it.dur });
+  A.fromLib = (id) => {
+    const m = /^lib-(.+)-(\d+)-\d+$/.exec(id), it = m && A.LIBRARY.find((x) => x.id === m[1]); if (!it) return Promise.resolve(null);
+    if (!making.has(id)) making.set(id, A.renderLibrary(it, +m[2]).then((b) => A.add(A.wav(b), MC.t(it.es, it.en) + '.wav', id)).finally(() => making.delete(id)));
+    return making.get(id);
+  };
+  /* al abrir un proyecto: lo guardado se espera; lo que haya que generar se hace mientras ya se ve el proyecto */
+  A.ready = async (id) => { if (buffers.has(id) || !/^lib-/.test(id) || (await MC.db.get('assets', id))) return A.load(id); A.fromLib(id).then(() => { if (MC.studioApi && MC.studioApi.redraw) MC.studioApi.redraw(); }).catch(() => null); return null; };
+  const toAsset = (buf, name) => A.add(A.wav(buf), name + '.wav');
+  A.libClip = async (it, start, vr) => { const a = await A.load(A.libRef(it, vr).id), c = A.newClip(it.kind === 'music' ? 'musica' : 'sfx', a, start); c.lib = it.id; if (vr) c.vr = vr; return c; };
+  /* rellena «len» segundos. Las músicas de la biblioteca repiten compases enteros y acaban con su final; los ambientes se repiten sin corte; lo demás, con un fundido cruzado. */
+  A.fill = (buf, it, len) => {
+    const sr = buf.sampleRate, src = MC.synth.chans(buf), N = buf.length, parts = []; let total = len;
+    if (it && it.loop) {
+      const E = it.dur - it.loop, n = Math.floor((len - E) / it.bar + 1e-6); if (n < 1) return null; total = n * it.bar + E; const body = n * it.bar; let t = 0; while (t < body - 1e-6) { const d = Math.min(it.loop, body - t); parts.push([t, 0, d, 0.03]); t += d; } parts.push([body, it.loop, E, 0.03]);
+    } else { const loopy = it && it.loopable, x = loopy ? 0.02 : Math.min(1.2, buf.duration * 0.2), step = buf.duration - x; let t = 0; while (t < len) { parts.push([t, 0, Math.min(buf.duration, len - t), x]); t += step; } }
+    const out = new AudioBuffer({ numberOfChannels: src.length, length: Math.ceil(total * sr), sampleRate: sr });
+    parts.forEach((q, i) => { const o = Math.round(q[0] * sr), s0 = Math.round(q[1] * sr), X = Math.round(q[3] * sr), last = i === parts.length - 1, ext = it && it.loop && !last ? X : 0, n = Math.min(N - s0, Math.round(q[2] * sr) + ext); src.forEach((s, c) => { const d = out.getChannelData(c); for (let j = 0; j < n && o + j < d.length; j++) { let g = 1; if (i && j < X) g = Math.sin((j / X) * Math.PI / 2); if (!last && j >= n - X) g *= Math.cos(((j - (n - X)) / X) * Math.PI / 2); d[o + j] += s[s0 + j] * g; } }); });
+    if (!(it && it.loop)) { const f = Math.round(Math.min(1.5, len * 0.2) * sr); for (let c = 0; c < src.length; c++) { const d = out.getChannelData(c); for (let j = 0; j < f; j++) d[d.length - 1 - j] *= j / f; } }
+    return out;
+  };
+  A.stretchTo = async (c, len) => {
+    const it = c.lib && A.LIBRARY.find((x) => x.id === c.lib), a = it ? null : await A.load(c.assetId), src = it ? await A.renderLibrary(it, c.vr) : a && a.buffer; if (!src) return false;
+    const b = A.fill(src, it, Math.min(len, 900)); if (!b) return false; const n = await toAsset(b, c.name); c.assetId = n.id; c.offset = 0; c.dur = Math.round(b.duration * 100) / 100; c.filled = true; return true;
+  };
+  /* clips que vienen de la biblioteca anterior a la 0.34 (se reconocen por su nombre): se pueden cambiar por la versión nueva */
+  const OLD = { 'Salto (boing)': 'salto', 'Jump (boing)': 'salto', 'Música · Retro (chiptune)': 'retro', 'Music · Retro (chiptune)': 'retro' };
+  const oldLib = (c) => { const id = OLD[c.name]; return A.LIBRARY.find((x) => (id ? x.id === id : x.es === c.name || x.en === c.name)); };
+  A.oldClips = (p) => (p.clips || []).filter((c) => !c.lib && oldLib(c));
+  A.renewOld = async (p) => { let n = 0; for (const c of A.oldClips(p)) { const it = oldLib(c), a = buffers.get(c.assetId), whole = !a || (c.offset < 0.02 && c.dur >= a.dur - 0.08), q = await A.libClip(it, c.start); c.assetId = q.assetId; c.lib = q.lib; if (whole) { c.dur = q.dur; c.offset = 0; } else { c.offset = Math.min(c.offset, Math.max(0, q.dur - 0.2)); c.dur = Math.min(c.dur, q.dur - c.offset); } n++; } return n; };
+  /* sonido que le va a cada transición */
+  A.forTransition = (v) => (/^(cut)$/.test(v) ? null : /zoom/.test(v) ? 'zoom-rapido' : /glitch|pixel|static/.test(v) ? 'glitch-hit' : /flash|fadew|light|burn/.test(v) ? 'destello' : /fade|dissolve|blur/.test(v) ? 'swoosh' : /page|flip|tear|paper/.test(v) ? 'pagina' : /ink|splash|drip/.test(v) ? 'plop' : /shake|impact|smash/.test(v) ? 'barrido' : 'whoosh');
+
   /* Micrófono */
   A.record = async () => {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') throw new Error('sin micrófono');
@@ -185,45 +258,5 @@
     let o = 44;
     for (let i = 0; i < n; i++) for (let c = 0; c < ch; c++) { v.setInt16(o, Math.max(-1, Math.min(1, data[c][i])) * 32767, true); o += 2; }
     return new Blob([ab], { type: 'audio/wav' });
-  };
-
-  /* Biblioteca generada por código (sin archivos ni licencias). */
-  const SR = 44100;
-  const noise = (ac, dur) => { const b = ac.createBuffer(1, Math.ceil(dur * SR), SR), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; const s = ac.createBufferSource(); s.buffer = b; return s; };
-  const env = (ac, t0, a, peak, d) => { const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(peak, t0 + a); g.gain.exponentialRampToValueAtTime(0.0001, t0 + a + d); return g; };
-  const osc = (ac, type, f, t0, t1, out, f2) => { const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t0); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t1); o.connect(out); o.start(t0); o.stop(t1); return o; };
-  const filt = (ac, type, f, out, f2, t1) => { const b = ac.createBiquadFilter(); b.type = type; b.frequency.setValueAtTime(f, 0); if (f2) b.frequency.exponentialRampToValueAtTime(f2, t1); b.connect(out); return b; };
-  const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
-  const CH = [[57, 60, 64], [53, 57, 60], [48, 52, 55], [55, 59, 62]]; // La menor, Fa, Do, Sol
-
-  A.LIBRARY = [
-    { id: 'golpe', kind: 'sfx', es: 'Golpe', en: 'Impact', dur: 1, gen(ac) { const g = env(ac, 0, 0.005, 0.9, 0.45); g.connect(ac.destination); osc(ac, 'sine', 150, 0, 0.6, g, 38); const n = noise(ac, 0.4), e = env(ac, 0, 0.002, 0.6, 0.22); e.connect(ac.destination); n.connect(filt(ac, 'lowpass', 2200, e, 200, 0.3)); n.start(0); } },
-    { id: 'whoosh', kind: 'sfx', es: 'Barrido (whoosh)', en: 'Whoosh', dur: 1, gen(ac) { const n = noise(ac, 1), g = ac.createGain(); g.gain.setValueAtTime(0.0001, 0); g.gain.linearRampToValueAtTime(0.7, 0.4); g.gain.linearRampToValueAtTime(0.0001, 0.95); g.connect(ac.destination); const b = filt(ac, 'bandpass', 300, g, 3200, 0.5); b.Q.value = 2; b.frequency.exponentialRampToValueAtTime(500, 0.95); n.connect(b); n.start(0); } },
-    { id: 'explosion', kind: 'sfx', es: 'Explosión', en: 'Explosion', dur: 2.4, gen(ac) { const n = noise(ac, 2.4), e = env(ac, 0, 0.01, 0.95, 2); e.connect(ac.destination); n.connect(filt(ac, 'lowpass', 1400, e, 70, 1.8)); n.start(0); const g = env(ac, 0, 0.01, 0.9, 1.4); g.connect(ac.destination); osc(ac, 'sine', 90, 0, 1.6, g, 24); } },
-    { id: 'clic', kind: 'sfx', es: 'Clic', en: 'Click', dur: 0.2, gen(ac) { const g = env(ac, 0, 0.001, 0.6, 0.06); g.connect(ac.destination); osc(ac, 'square', 1500, 0, 0.1, g, 700); } },
-    { id: 'chispas', kind: 'sfx', es: 'Chispas', en: 'Sparkles', dur: 1.4, gen(ac) { for (let i = 0; i < 14; i++) { const t = Math.random() * 1; const g = env(ac, t, 0.002, 0.25, 0.14); g.connect(ac.destination); osc(ac, 'sine', 1800 + Math.random() * 2600, t, t + 0.2, g); } } },
-    { id: 'campana', kind: 'sfx', es: 'Campana', en: 'Bell', dur: 2.6, gen(ac) { [1, 2.76, 5.4].forEach((m, i) => { const g = env(ac, 0, 0.003, 0.5 / (i + 1), 2.2 / (i + 1)); g.connect(ac.destination); osc(ac, 'sine', 660 * m, 0, 2.6, g); }); } },
-    { id: 'noche', kind: 'music', es: 'Música · Noche tranquila', en: 'Music · Quiet night', dur: 16, gen(ac) {
-      CH.forEach((ch, i) => {
-        const t0 = i * 4;
-        ch.forEach((m) => [-6, 6].forEach((det) => {
-          const g = ac.createGain(); g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(0.07, t0 + 1.4); g.gain.linearRampToValueAtTime(0.0001, t0 + 4.2);
-          g.connect(ac.destination);
-          const f = filt(ac, 'lowpass', 900, g), o = osc(ac, 'sawtooth', hz(m), t0, t0 + 4.3, f); o.detune.value = det;
-        }));
-        const g2 = env(ac, t0, 0.6, 0.18, 3.4); g2.connect(ac.destination); osc(ac, 'sine', hz(ch[0] - 24), t0, t0 + 4.2, g2);
-      });
-    } },
-    { id: 'tension', kind: 'music', es: 'Música · Tensión', en: 'Music · Tension', dur: 16, gen(ac) { const g = ac.createGain(); g.gain.value = 0.16; g.connect(ac.destination); const f = filt(ac, 'lowpass', 420, g); osc(ac, 'sawtooth', 55, 0, 16, f); osc(ac, 'sawtooth', 55.6, 0, 16, f); const lf = ac.createOscillator(), lg = ac.createGain(); lf.frequency.value = 2; lg.gain.value = 0.07; lf.connect(lg); lg.connect(g.gain); lf.start(0); lf.stop(16); for (let i = 0; i < 4; i++) { const t = 2 + i * 4, e = env(ac, t, 0.02, 0.12, 1.6); e.connect(ac.destination); osc(ac, 'triangle', hz(81 + (i % 2) * 1), t, t + 2, e, hz(79)); } } },
-    { id: 'aventura', kind: 'music', es: 'Música · Aventura', en: 'Music · Adventure', dur: 17.5, gen(ac) { const beat = 60 / 110; for (let bar = 0; bar < 8; bar++) { const ch = CH[bar % 4]; for (let s = 0; s < 8; s++) { const t = bar * 4 * beat + s * beat / 2, m = ch[s % 3] + (s > 4 ? 12 : 0) + 12, g = env(ac, t, 0.004, 0.16, 0.22); g.connect(ac.destination); osc(ac, 'triangle', hz(m), t, t + 0.3, g); } for (let b = 0; b < 4; b++) { const t = bar * 4 * beat + b * beat, k = env(ac, t, 0.003, b % 2 ? 0.35 : 0.55, 0.22); k.connect(ac.destination); osc(ac, 'sine', 120, t, t + 0.3, k, 42); } const bs = env(ac, bar * 4 * beat, 0.01, 0.2, 1.8); bs.connect(ac.destination); osc(ac, 'sine', hz(ch[0] - 12), bar * 4 * beat, bar * 4 * beat + 2, bs); } } },
-  ];
-  const rendered = new Map();
-  A.renderLibrary = async (item) => {
-    if (rendered.has(item.id)) return rendered.get(item.id);
-    const ac = new OfflineAudioContext(1, Math.ceil(item.dur * SR), SR);
-    item.gen(ac);
-    const buf = await ac.startRendering();
-    rendered.set(item.id, buf);
-    return buf;
   };
 })();

@@ -118,7 +118,7 @@
   MC.loadProjectAssets = (p) => Promise.all([
     ...[...new Set(p.shots.concat(p.xshots || []).flatMap((s) => s.layers.flatMap((l) => MC.layerAssetIds(l))))].map((id) => MC.assets.load(id)),
     ...[...new Set((p.overlays || []).map((o) => o.assetId))].map((id) => MC.assets.load(id).catch(() => null)),
-    ...[...new Set((p.clips || []).map((c) => c.assetId))].map((id) => MC.audio.load(id).catch(() => null)),
+    ...[...new Set((p.clips || []).map((c) => c.assetId))].map((id) => MC.audio.ready(id).catch(() => null)),
   ]);
   /* Contenedor de viñeta por defecto (calle, fondo, forma y trazo). En modo libre siempre existe. */
   MC.FRAME_DEF = { on: true, gutter: 0.035, bg: '#ffffff', pattern: 'plain', patColor: '#000000', width: 0.006, color: '#111111', style: 'solid', shape: 'rect', amount: 0.5, shadow: 0, shadowColor: '#000000', radius: 0, bgGrad: 'none', bg2: '#8c7cff', bgAngle: 90, strokeGrad: 'none', color2: '#ffffff', strokeAngle: 0, shadowBlur: 0, shadowAngle: 45 };

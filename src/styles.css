@@ -966,3 +966,11 @@ html[data-touch="1"] .cutmk { width: 40px; height: 40px; margin: -20px 0 0 -21px
   .ovmenu { position: fixed; left: 8px; right: 8px; bottom: 64px; max-height: 70vh; overflow: auto; z-index: 80; }
   .vbar .vqual, .vbar .reclab { display: none; } .ovmenu .phq { display: grid; gap: 6px; padding: 8px 10px; }
 }
+
+/* botón ocupado: se está generando algo */
+.btn.busy{position:relative;color:transparent!important}
+.btn.busy>*{opacity:0}
+.btn.busy::after{content:'';position:absolute;inset:0;margin:auto;width:14px;height:14px;border-radius:50%;border:2px solid var(--accent-2,#fff);border-right-color:transparent;animation:mcspin .8s linear infinite}
+@keyframes mcspin{to{transform:rotate(1turn)}}
+:root[data-motion="reduce"] .btn.busy::after{animation-duration:3s}
+.svar{min-width:30px;font-variant-numeric:tabular-nums}

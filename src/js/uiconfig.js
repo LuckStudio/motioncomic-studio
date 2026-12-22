@@ -8,7 +8,7 @@
     ['addshot', 'Añadir planos desde imágenes', 'Add shots from images'], ['addov', 'Añadir superposición', 'Add overlay'], ['addx', 'Plano superpuesto', 'Overlapping shot'], ['addtrack', 'Añadir pista de superposición', 'Add overlay track'], ['zoom', 'Zoom de la línea de tiempo', 'Timeline zoom'],
   ];
   const TB_GROUPS = { zoom: ['zout', 'zoom', 'zin', 'fit'] };
-  const TABS_M = [['planos', 'Planos', 'Shots'], ['vinetas', 'Viñetas', 'Panels'], ['camara', 'Cámara', 'Camera'], ['curvas', 'Curvas', 'Curves'], ['rack', 'Rack focus', 'Rack focus'], ['recursos', 'Recursos', 'Assets'], ['biblioteca', 'Biblioteca', 'Library'], ['proyecto', 'Proyecto', 'Project'], ['aspecto', 'Aspecto', 'Look'], ['estilo', 'Estilo', 'Style'], ['favs', 'Favoritos', 'Favourites']];
+  const TABS_M = [['planos', 'Planos', 'Shots'], ['vinetas', 'Viñetas', 'Panels'], ['camara', 'Cámara', 'Camera'], ['curvas', 'Curvas', 'Curves'], ['rack', 'Rack focus', 'Rack focus'], ['recursos', 'Recursos', 'Assets'], ['biblioteca', 'Biblioteca', 'Library'], ['proyecto', 'Proyecto y estilo', 'Project and style'], ['favs', 'Favoritos', 'Favourites']];
   const TABS_C = [['texto', 'Texto', 'Text'], ['subtitulos', 'Subtítulos', 'Subtitles'], ['efectos', 'Efectos', 'Effects'], ['transiciones', 'Transiciones', 'Transitions'], ['sfx', 'Efectos de sonido', 'Sound effects'], ['musica', 'Música', 'Music'], ['mezclador', 'Mezclador', 'Mixer'], ['idiomas', 'Idiomas', 'Languages'], ['favs', 'Favoritos', 'Favourites']];
   const WSS = [['creativo', 'Efectos y audio', 'Effects and audio']];
   const read = (k, d) => { try { return JSON.parse(MC.store.get(k, '')) || d; } catch (e) { return d; } };
