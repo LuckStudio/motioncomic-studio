@@ -41,7 +41,7 @@
   A.sceneAt = (p, time) => { const it = MC.overlaysAt(p, time).filter((q) => usable(p, q))[0]; return it ? A.scene(p, it) : null; };
   /* profundidad: 0 = lejos, 1 = cerca. Sale del puesto de su pista dentro de la escena. */
   A.zOf = (sc, it) => { if (it.pxZ != null) return it.pxZ; const n = sc.tracks.length, i = Math.max(0, sc.tracks.indexOf(it.track)); return n < 2 ? 0.5 : 0.1 + (0.8 * i) / (n - 1); };
-  A.zName = (z) => (z < 0.3 ? MC.t('Lejos', 'Far') : z < 0.7 ? MC.t('Medio', 'Middle') : MC.t('Cerca', 'Near'));
+  A.zName = (z) => (z < 0.2 ? MC.t('Fondo', 'Back') : z < 0.4 ? MC.t('Lejos', 'Far') : z < 0.6 ? MC.t('Medio', 'Middle') : z < 0.8 ? MC.t('Cerca', 'Near') : MC.t('Frente', 'Front'));
 
   /* cámara de la escena como la de un plano: así comparte curvas y fórmulas con el resto del programa */
   A.camera = (p, sc) => {

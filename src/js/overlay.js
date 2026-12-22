@@ -71,6 +71,12 @@
 
   /* Usos de vídeo activos en un instante: superposiciones y capas de vídeo del plano visible (y del anterior si hay transición). */
   V.uses = (p, time) => {
+    /* en una transición entre escenas siguen haciendo falta los vídeos de la escena que sale, quietos en su último fotograma */
+    const c = MC.cutAt && MC.cutAt(p, time), now = usesAt(p, time);
+    if (c) usesAt(p, Math.max(0, c.t - 0.02)).forEach((u) => { if (!now.some((q) => q.key === u.key)) now.push(Object.assign(u, { play: false })); });
+    return now;
+  };
+  const usesAt = (p, time) => {
     const out = [], getA = (id) => MC.assets.get(id);
     (p.overlays || []).forEach((it) => {
       if (it.kind !== 'video' || it.visible === false) return;
@@ -99,7 +105,7 @@
     const live = new Set();
     V.uses(p, time).forEach((u) => {
       const e = V.el(u.key, u.asset); live.add(u.key);
-      if (!playing) { if (!e.paused) e.pause(); return; }
+      if (!playing || !u.play) { if (!e.paused) e.pause(); return; }
       if (e.readyState < 2) return;
       if (e.paused) { e.playbackRate = clamp(u.speed, 0.25, 4); e.currentTime = u.vt; e.play().catch(() => { /* sin permiso: se verá el último fotograma */ }); }
       else if (Math.abs(e.currentTime - u.vt) > 0.35) e.currentTime = u.vt;

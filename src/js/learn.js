@@ -24,7 +24,7 @@
 
   const clipsN = (p) => (p.overlays || []).length + (p.xshots || []).length + (p.texts || []).filter((q) => q.kind !== 'sub').length;
   const trackSig = (p) => (p.overlays || []).map((q) => q.track).join() + '|' + (p.xshots || []).map((q) => q.xtrack || 0).join() + '|' + (p.texts || []).filter((q) => q.kind !== 'sub').map((q) => q.track || 0).join();
-  const tinAny = (p) => [].concat(p.overlays || [], p.xshots || [], (p.texts || []).filter((q) => q.kind !== 'sub')).some((q) => (q.tin && q.tin.type !== 'cut') || (q.tout && q.tout.type !== 'cut'));
+  const tinAny = (p) => [].concat(p.overlays || [], p.xshots || [], (p.texts || []).filter((q) => q.kind !== 'sub')).some((q) => (q.cut && q.cut.type !== 'cut') || (q.tin && q.tin.type !== 'cut') || (q.tout && q.tout.type !== 'cut'));
   const layerSig = (p) => ((p.xshots || [])[0] ? p.xshots[0].layers.map((l) => l.id).join() : '');
   const isFree = (c) => !!(c.p && c.p.tl === 'free');
 
@@ -142,7 +142,7 @@
         { id: 'm7l3', title: 'Ajustes, efectos y transiciones por clip', why: 'Una capa de ajuste aplica sus efectos a todo lo que hay debajo. Los clips también pueden entrar y salir con una transición.', steps: [
           { text: 'Crea una capa de ajuste con el botón «+» de una pista que esté por encima de tus clips → «Capa de ajuste».', where: '.tl-labels', check: (c) => isFree(c) && c.p.xshots.some((x) => x.adj) },
           { text: 'En la pestaña Efectos (se abre sola) añade un efecto de estilo, como Duotono o Pixelado, a la capa de ajuste.', where: '.leftpanel', check: (c) => isFree(c) && c.p.xshots.some((x) => x.adj && (x.fx || []).length > 0) },
-          { text: 'Elige un clip suelto, abre la pestaña Transiciones (Efectos y audio) y dale una transición de entrada o de salida.', open: ['creativo', 'transiciones'], where: '.leftpanel', init: (c) => { c.mem.t = c.p ? tinAny(c.p) : false; }, check: (c) => isFree(c) && tinAny(c.p) && !c.mem.t },
+          { text: 'Pulsa el rombo que hay entre dos clips seguidos y elige una transición entre escenas. También vale elegir un clip y darle una entrada o una salida en la pestaña Transiciones (Efectos y audio).', open: ['creativo', 'transiciones'], where: '.leftpanel', init: (c) => { c.mem.t = c.p ? tinAny(c.p) : false; }, check: (c) => isFree(c) && tinAny(c.p) && !c.mem.t },
         ] },
       ], challenge: { title: 'Reto: una composición por pistas', text: 'En un proyecto por pistas, ten al menos 4 clips, una escena con parallax y una capa de ajuste con un efecto.', check: (c) => isFree(c) && clipsN(c.p) >= 4 && MC.apx.scenes(c.p).some((b) => MC.apx.scene(c.p, b).moving) && c.p.xshots.some((x) => x.adj && (x.fx || []).length > 0) } },
   ];
@@ -182,6 +182,7 @@
   function place(x, y) { if (!coach) return; const w = coach.offsetWidth || 360, hh = coach.offsetHeight || 120; coach.style.right = 'auto'; coach.style.bottom = 'auto'; coach.style.left = Math.max(4, Math.min(innerWidth - w - 4, x)) + 'px'; coach.style.top = Math.max(4, Math.min(innerHeight - 40, y)) + 'px'; }
   function stopCoach() { clearInterval(timer); timer = 0; if (coach) { coach.remove(); coach = null; } run = null; }
   function pulse(sel) {
+    if (/^\.p-layers/.test(sel || '') && MC.studioApi) MC.studioApi.showLayers();
     const e = sel && document.querySelector(sel); if (!e) { MC.toast('Esta parte no está a la vista ahora; cambia de panel o abre la pestaña que indica el paso.'); return; }
     try { e.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (x) { /* sin desplazamiento */ }
     e.classList.add('learn-pulse'); setTimeout(() => e.classList.remove('learn-pulse'), 3200);

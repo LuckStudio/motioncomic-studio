@@ -267,7 +267,29 @@
   /* lienzos auxiliares (se reutilizan entre fotogramas) para efectos propios de una capa agrupada y transiciones de clips */
   const AUX = {};
   const aux = (key, w, hh) => { let r = AUX[key]; if (!r || r.c.width !== w || r.c.height !== hh) { const c = document.createElement('canvas'); c.width = w; c.height = hh; r = AUX[key] = { c, g: c.getContext('2d') }; } return r; };
+  /* cortes entre clips seguidos de la misma pista: ahí se puede poner una transición (se guarda en el clip que entra, en «cut») */
+  MC.freeCuts = (p) => {
+    const it = (p.overlays || []).filter((q) => q.visible !== false).map((q) => ({ it: q, k: 'o', tr: q.track || 0, st: q.start, en: q.start + q.dur })).concat((p.xshots || []).filter((q) => !q.adj).map((q) => ({ it: q, k: 'x', tr: q.xtrack || 0, st: q.start, en: q.start + q.duration }))).filter((q) => ((p.otracks || [])[q.tr] || {}).visible !== false).sort((a, b) => a.tr - b.tr || a.st - b.st);
+    const out = [];
+    it.forEach((b) => { if (b.st < 0.05 || out.some((c) => Math.abs(c.t - b.st) < 0.06)) return; if (it.some((a) => a !== b && a.tr === b.tr && Math.abs(a.en - b.st) < 0.06)) out.push({ t: b.st, b: b.it, k: b.k, tr: b.tr, dur: b.en - b.st }); });
+    return out.sort((a, b) => a.t - b.t);
+  };
+  MC.cutLen = (c) => Math.min(c.b.cut.dur || 0.6, c.dur * 0.9);
+  MC.cutAt = (p, time) => (p.tl === 'free' && ((p.overlays || []).some((q) => q.cut) || (p.xshots || []).some((q) => q.cut)) && MC.freeCuts(p).find((c) => c.b.cut && c.b.cut.type && c.b.cut.type !== 'cut' && time >= c.t && time < c.t + MC.cutLen(c))) || null;
   const renderFree = (ctx, project, time, o) => {
+    const c = MC.drawTransition && MC.cutAt(project, time);
+    if (!c) freeBody(ctx, project, time, o);
+    else { /* la imagen entera pasa de la última de antes del corte a la de ahora */
+      const { W, H } = o, tx = ctx.getTransform(), pw = Math.max(1, Math.round(W * tx.a)), ph = Math.max(1, Math.round(H * tx.d));
+      const shot1 = (key, tm) => { const A = aux(key, pw, ph); A.g.setTransform(1, 0, 0, 1, 0, 0); A.g.clearRect(0, 0, pw, ph); A.g.setTransform(tx.a, 0, 0, tx.d, 0, 0); freeBody(A.g, project, tm, o); return (g) => g.drawImage(A.c, 0, 0, W, H); };
+      const A = shot1('cutA', Math.max(0, c.t - 0.02)), B = shot1('cutB', time);
+      MC.drawTransition(ctx, c.b.cut, clamp((time - c.t) / MC.cutLen(c), 0, 1), A, B, o);
+    }
+    if (MC.renderLook && !o.noLook) MC.renderLook(ctx, project, time, o);
+    if (MC.renderTexts) MC.renderTexts(ctx, project, time, Object.assign({}, o, { pick: (k, it) => it.kind === 'sub' }));
+    if (MC.renderSubs) MC.renderSubs(ctx, project, time, o);
+  };
+  const freeBody = (ctx, project, time, o) => {
     /* el plano base es interno: si está vacío no se dibuja su viñeta, solo el fondo */
     renderBase(ctx, project, time, project.shots[0] && project.shots[0].layers.length ? o : Object.assign({}, o, { frames: false }));
     const { W, H } = o, tr = project.otracks || [], n = MC.freeTracks(project), tx = ctx.getTransform(), pw = Math.max(1, Math.round(W * tx.a)), ph = Math.max(1, Math.round(H * tx.d));
@@ -294,9 +316,6 @@
         } else drawFx(ctx, kind, it);
       });
     }
-    if (MC.renderLook && !o.noLook) MC.renderLook(ctx, project, time, o);
-    if (MC.renderTexts) MC.renderTexts(ctx, project, time, Object.assign({}, o, { pick: (k, it) => it.kind === 'sub' }));
-    if (MC.renderSubs) MC.renderSubs(ctx, project, time, o);
   };
   MC.renderFrame = (ctx, project, time, o) => { if (project.tl === 'free') { renderFree(ctx, project, time, o); return; } renderBase(ctx, project, time, o); MC.renderXShots(ctx, project, time, o); if (MC.renderOverlays) MC.renderOverlays(ctx, project, time, o); if (MC.renderLook && !o.noLook) MC.renderLook(ctx, project, time, o); if (MC.renderTexts) MC.renderTexts(ctx, project, time, o); if (MC.renderSubs) MC.renderSubs(ctx, project, time, o); };
 

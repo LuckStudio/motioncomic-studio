@@ -402,3 +402,12 @@ Pendiente conocido: las capas de un PSD en modo Página entran aplanadas, el efe
 - La lista completa de defectos encontrados, arreglados y pendientes está en `docs/AUDITORIA-UX.md`.
 - Probado con Playwright: importación real por el selector de archivos, 34.560 posiciones sin huecos (3 proporciones, 3 intensidades, 8 movimientos), diferencia entre el dibujo agrupado y sin agrupar por debajo de 0,1 sobre 255, exportación real a GIF con movimiento, PSD, cortes, arrastre entre pistas, deshacer, curso, recorrido y teléfono.
 - Sin probar: vídeos reales dentro de una escena con parallax y exportación a MP4 (el navegador de pruebas no lleva H.264).
+
+## Descargas en el enlace, 5 pistas y transiciones en el corte (versión 0.33)
+
+- `MC.download` (util.js) devuelve si se ha guardado. Con `MC_PREVIEW` usa la capacidad `downloads` del visor de Claude; las extensiones no admitidas se meten en un ZIP y los avisos de éxito solo salen si se guardó. El artefacto se publica con `capabilities: { downloads: true }`.
+- `MC.NTRACKS = 5` para proyectos nuevos por pistas (también en el conector MCP). Cinco nombres de profundidad.
+- Transición entre escenas: `cut { type, dur, … }` en el clip que entra (superposición o grupo). `MC.freeCuts` da los cortes (clips seguidos en la misma pista) y `renderFree` pasa del último fotograma de antes del corte al actual. `V.uses` mantiene los vídeos de la escena que sale.
+- Reemplazar el archivo de un clip, propiedades plegadas, panel Capas plegado, barra del visor en el teléfono, vistas del inicio y proyectos fijados (`pin`).
+- Antes, mirar la pestaña de transiciones dejaba datos vacíos en el clip; ahora solo se guarda al elegir. La tarjeta del inicio contaba planos internos en los proyectos por pistas; ahora cuenta clips.
+- Las descargas se han probado con una imitación del visor de Claude, no dentro del visor real.

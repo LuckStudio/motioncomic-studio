@@ -52,10 +52,34 @@
   const h = MC.h;
   /* Añade hijos ignorando null/false y aplanando listas (append nativo escribiría «null»). */
   MC.put = (el, ...kids) => { kids.flat(Infinity).forEach((c) => { if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c))); }); return el; };
-  MC.download = (blob, name) => {
-    const a = MC.h('a', { href: URL.createObjectURL(blob), download: name });
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+  /* Guardar un archivo. En la web normal lo hace el navegador; dentro del visor de Claude (MC_PREVIEW) solo se puede con su propio permiso
+     de descargas, que pide confirmación y admite unos formatos: lo que no admite va dentro de un ZIP. Devuelve true si se ha guardado. */
+  const DL_OK = /\.(gif|png|jpe?g|webp|mp4|webm|txt|json|md|csv|html|svg|pdf|zip|mp3|m4a|tiff?|psd)$/i;
+  const hostDl = () => (window.MC_PREVIEW && window.claude && window.claude.use ? window.claude.use('downloads').catch(() => null) : Promise.resolve(null));
+  if (window.MC_PREVIEW) setTimeout(hostDl, 0);
+  MC.download = async (blob, name) => {
+    if (!window.MC_PREVIEW || !(window.claude && window.claude.use)) {
+      const a = MC.h('a', { href: URL.createObjectURL(blob), download: name });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 8000);
+      return true;
+    }
+    const t = MC.t, web = t(' Ábrelo en la web: luckstudio.github.io/motioncomic-studio', ' Open it on the web: luckstudio.github.io/motioncomic-studio');
+    const api = await Promise.race([hostDl(), new Promise((r) => setTimeout(() => r(null), 15000))]);
+    if (!api) { MC.toast(t('Aquí no se pueden guardar archivos.', 'Files cannot be saved here.') + web, { ms: 9000 }); return false; }
+    try {
+      if (/\.motioncomic$/i.test(name)) name += '.zip'; /* ya es un ZIP por dentro */
+      else if (!DL_OK.test(name)) { blob = await MC.zip.write([{ name, blob }]); name += '.zip'; }
+      await api.save({ filename: name, data: blob });
+      return true;
+    } catch (e) {
+      const c = e && e.code;
+      if (c === 'declined') MC.toast(t('No se ha guardado el archivo.', 'The file was not saved.'));
+      else if (c === 'rate_limited') MC.toast(t('Espera un momento y vuelve a pulsar Descargar.', 'Wait a moment and press Download again.'));
+      else if (c === 'too_large') MC.toast(t('El archivo es demasiado grande para este visor. Baja la resolución o la calidad.', 'The file is too large for this viewer. Lower the resolution or quality.') + web, { ms: 9000 });
+      else MC.toast(t('No se ha podido guardar el archivo.', 'The file could not be saved.') + web, { ms: 9000 });
+      return false;
+    }
   };
   /* factor real de la escala de la interfaz (zoom): los ratones y las medidas del navegador vienen ya multiplicados por él, los estilos no */
   MC.uz = () => MC._uz || 1;

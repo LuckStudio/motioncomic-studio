@@ -25,11 +25,18 @@ Revisión hecha con el programa abierto, en 1440×900, 1180×820 (tableta) y 390
 | Clips | Nombres poco legibles | Sobre fondo oscuro |
 | Teléfono | «Exportar» cortado; sin nombres de pista | Caben |
 
-## Pendiente, por orden de importancia
+## Arreglado en la 0.33
 
-1. **Barra del visor en el teléfono**: hay que desplazarla para llegar a «Ayudas» y a la calidad.
-2. **Propiedades muy largas**: la pestaña «Básico» de un clip reúne 15 controles; convendría dejar los cinco más usados y plegar el resto.
-3. **Panel Capas pequeño** por pistas: enseña lo mismo que «Clips». Se podría quitar en ese modo y dar ese sitio a las propiedades.
-4. **Estilo, Aspecto y Proyecto** son tres pestañas con ajustes generales parecidos; podrían ser una.
-5. **Inicio**: las vistas de proyectos de la maqueta siguen sin hacerse.
-6. **Transiciones entre escenas** por pistas: hay que ponerlas clip a clip; en CapCut se ponen en el corte.
+Barra del visor en el teléfono, propiedades del clip demasiado largas, panel Capas repetido por pistas, vistas del inicio, transiciones en el corte y descargas dentro del enlace de Claude.
+
+## Qué conviene mejorar o ampliar después
+
+| Orden | Propuesta | Qué aporta |
+|---|---|---|
+| 1 | **Plantillas de escena**: guardar una escena (pistas, movimiento, transición, textos) y rellenarla con otras ilustraciones | Montar un capítulo repitiendo tu forma de trabajar |
+| 2 | **Efectos directamente sobre un clip suelto** por pistas; hoy hay que agruparlo o usar una capa de ajuste | Un paso menos en algo muy habitual |
+| 3 | **Ajustar los cortes a la música**: llevar los cortes a los pulsos que ya se marcan con B | Ritmo sin mover clips uno a uno |
+| 4 | **Copiar y pegar clips** (Ctrl+C, Ctrl+V), también entre proyectos | Reutilizar escenas; hoy solo se duplica |
+| 5 | **Curva y pausa del movimiento** de la escena: arrancar suave o quedarse quieta un momento | Más control del parallax sin fotogramas clave |
+| 6 | **Congelar un fotograma** de un vídeo y ponerlo como imagen | Muy usado en CapCut para remarcar un momento |
+| 7 | **Unir Estilo, Aspecto y Proyecto** en una sola pestaña | Menos sitios donde buscar un ajuste general |

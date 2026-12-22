@@ -605,12 +605,21 @@ En la línea de tiempo **por pistas** (la recomendada al crear un proyecto) no h
 
 - **Escena** = los clips que se ven a la vez. En el panel **Clips** eliges su movimiento (Auto, Acercar, Alejar, Izquierda, Derecha, Subir, Bajar o Quieta) y su intensidad.
 - **La pista es la profundidad**: arrastra un clip a otra pista para acercarlo o alejarlo. También se cambia a mano en sus propiedades → **Movimiento**, donde está además **Dejar este clip quieto** (logos, marcos).
-- Cada clip lleva una etiqueta: Lejos, Medio o Cerca.
+- Cada clip lleva una etiqueta: Fondo, Lejos, Medio, Cerca o Frente.
 - Si subes varias imágenes **enteras**, cada una es una escena, una detrás de otra, con movimientos distintos.
 - El orden sale de la transparencia y del nombre del archivo (cielo, montaña, héroe, hierba…). El programa no reconoce lo que hay dibujado: si algo queda mal colocado, arrástralo a otra pista.
 - Los textos y subtítulos no se mueven con la escena. Una imagen sola tampoco, salvo que elijas un movimiento.
 - Se apaga con el botón de la barra de la línea de tiempo o en el panel Clips. En los proyectos creados antes de la 0.32 viene apagado, para que no cambien solos.
 - Los **grupos** (Ctrl+G) siguen ahí para mover varias capas como un clip o darles una cámara hecha a mano.
+
+## Novedades de la 0.33
+
+- **5 pistas de vídeo** (V1 a V5) al empezar un proyecto por pistas; **+ Pista** añade las que quieras. Los proyectos ya creados conservan las suyas.
+- **Transiciones entre escenas**: entre dos clips seguidos de la misma pista hay un **rombo**. Púlsalo, elige la transición y ajusta la duración; **Aplicar a todos los cortes** la repite. Cambia toda la imagen; los subtítulos quedan encima. Si separas los clips deja de verse. Las de **Entrada** y **Salida** siguen afectando solo a un clip.
+- **Reemplazar** (propiedades o clic derecho en un clip): cambia la imagen o el vídeo y conserva sitio, altura en pantalla, duración, movimiento y transiciones.
+- **Propiedades del clip** más cortas: el tiempo, la pista, la mezcla y el croma están en dos apartados plegados. El panel **Capas** se pliega por pistas; se abre con su flecha.
+- **Inicio**: vistas Cuadrícula, Carteles y Lista, y **Fijar arriba** en el menú de cada proyecto.
+- **Descargas en el enlace de Claude**: ahora piden confirmación y se guardan. Lo que ese visor no admite sale dentro de un ZIP (subtítulos `.srt`, audio `.wav`, vistas); la copia del proyecto se llama `.motioncomic.zip` y se abre tal cual con **Importar una copia**.
 
 ## Línea de tiempo por pistas (0.24, fase H2)
 

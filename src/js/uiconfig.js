@@ -43,7 +43,7 @@
       if (MC.studioApi && MC.studioApi.redraw) MC.studioApi.redraw();
       C.emit(); return true;
     },
-    exportFile(name, o) { MC.download(new Blob([JSON.stringify(Object.assign({ name }, o || C.snapshot()), null, 1)], { type: 'application/json' }), (name || 'vista').replace(/[^\w\- ]+/g, '').trim() + '.mcview'); },
+    exportFile(name, o) { MC.download(new Blob([JSON.stringify(Object.assign({ name }, o || C.snapshot()), null, 1)], { type: 'application/json' }), (name || 'vista').replace(/[^\p{L}\p{N}_\- ]+/gu, '').trim() + '.mcview'); },
     async importFile(file) {
       let o; try { o = JSON.parse(await file.text()); } catch (e) { return null; }
       if (!C.valid(o)) return null;
