@@ -165,7 +165,10 @@
   MC.overlayBox = (it, asset, o, time) => {
     const an = MC.itemAnim && time != null ? MC.itemAnim(it, time - it.start, it.dur) : null;
     const base = Math.min(o.W / asset.w, o.H / asset.h) * (it.scale == null ? 1 : it.scale) * (an ? an.sc : 1);
-    return { cx: o.W / 2 + ((it.x || 0) + (an ? an.dx : 0)) * o.W, cy: o.H / 2 + ((it.y || 0) + (an ? an.dy : 0)) * o.H, w: asset.w * base * (an ? an.sx || 1 : 1), h: asset.h * base * (an ? an.sy || 1 : 1), rot: (it.rot || 0) + (an ? an.rot : 0), op: (it.opacity == null ? 1 : it.opacity) * (an ? an.op : 1), an };
+    /* parallax automático (línea de tiempo por pistas): la cámara de la escena mueve cada clip según su profundidad */
+    const px = time != null && MC.apx && o.project && o.apx !== false ? MC.apx.at(o.project, it, asset, o, time) : null, zl = px ? px.zl : 1, k = px ? px.k * px.zl : 1;
+    const ux = ((it.x || 0) + (an ? an.dx : 0) - (px ? px.ox : 0)) * zl, uy = ((it.y || 0) + (an ? an.dy : 0) - (px ? px.oy : 0)) * zl;
+    return { cx: o.W / 2 + ux * o.W, cy: o.H / 2 + uy * o.H, w: asset.w * base * k * (an ? an.sx || 1 : 1), h: asset.h * base * k * (an ? an.sy || 1 : 1), rot: (it.rot || 0) + (an ? an.rot : 0), op: (it.opacity == null ? 1 : it.opacity) * (an ? an.op : 1), an };
   };
   MC.overlaysAt = (p, time) => {
     const tr = p.otracks || [];

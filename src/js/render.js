@@ -268,7 +268,8 @@
   const AUX = {};
   const aux = (key, w, hh) => { let r = AUX[key]; if (!r || r.c.width !== w || r.c.height !== hh) { const c = document.createElement('canvas'); c.width = w; c.height = hh; r = AUX[key] = { c, g: c.getContext('2d') }; } return r; };
   const renderFree = (ctx, project, time, o) => {
-    renderBase(ctx, project, time, o);
+    /* el plano base es interno: si está vacío no se dibuja su viñeta, solo el fondo */
+    renderBase(ctx, project, time, project.shots[0] && project.shots[0].layers.length ? o : Object.assign({}, o, { frames: false }));
     const { W, H } = o, tr = project.otracks || [], n = MC.freeTracks(project), tx = ctx.getTransform(), pw = Math.max(1, Math.round(W * tx.a)), ph = Math.max(1, Math.round(H * tx.d));
     const spanOf = (kind, it) => (kind === 'x' ? { st: it.start, en: it.start + it.duration } : kind === 'o' ? { st: it.start, en: it.start + it.dur } : (() => { const sp = MC.textSpan(it, project); return { st: sp.start, en: sp.start + sp.dur }; })());
     /* dibuja UN clip en g */

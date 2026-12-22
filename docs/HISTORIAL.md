@@ -384,3 +384,21 @@ Pendiente conocido: las capas de un PSD en modo Página entran aplanadas, el efe
 - **Probado solo contra un servidor falso** que imita la forma de las respuestas de Freesound (clave buena y mala, 429, sin resultados, sin cabeceras CORS, descarga de las muestras): flujo completo con ratón real. **No se ha probado contra freesound.org**, porque la red de este entorno no llega a él.
 - Sin verificar: que la API de Freesound permita llamadas desde el navegador (CORS) y descargar las muestras desde otro origen; que los nombres de los campos y de la página de credenciales sean los de ahora. Si falla, el programa lo explica («puede que tu navegador o tu red bloqueen la conexión directa») y queda la opción de descargar a mano e importar el pack.
 - Cierre de los bloques I y J.
+
+## Parallax automático al subir varias ilustraciones (versión 0.31)
+
+- Nuevo ajuste del proyecto `autoPx` (Proyecto → «Parallax automático al subir varias ilustraciones»), activado por defecto, también en los proyectos que ya existen.
+- **Activado:** varias imágenes subidas juntas se reparten solas en profundidad (la primera al fondo, la última al frente) en vez de quedar todas a z 0.5. En la línea de tiempo por pistas se agrupan directamente en **una capa agrupada** con esas capas; en la línea clásica, las capas nuevas se reparten entre el fondo y el frente (si el plano ya tenía capas, quedan por delante de ellas).
+- **Desactivado:** como antes: en pistas, clips sueltos; en clásica, capas a la misma profundidad, que se ordenan a mano.
+- Probado con Playwright (subida real de 3 imágenes por el selector de archivos) en línea por pistas y clásica, con el ajuste activado y desactivado. No cambia nada si se sube una sola imagen.
+- Límite: el orden de profundidad sale del nombre de archivo (orden natural); no se detecta qué es fondo o personaje por el contenido de la imagen.
+
+## Revisión de la experiencia y parallax automático de verdad (versión 0.32)
+
+- **Corrección de la 0.31:** lo entregado allí no funcionaba bien. Agrupaba las capas pero dejaba la cámara quieta, así que el parallax no se veía, y ordenaba solo por orden alfabético, con lo que las montañas podían tapar al personaje. Se comprobó solo el valor de profundidad, no el movimiento dibujado. Queda sustituido.
+- `src/js/autoparallax.js` (`MC.apx`): escenas a partir de los clips que coinciden en el tiempo, profundidad según la pista, cámara de escena con las mismas fórmulas que la de un plano, agrandado mínimo para que no se vean los bordes, detección de transparencia, orden de lejos a cerca y reparto en escenas. Se aplica en `MC.overlayBox`, que usan el visor, las asas y la exportación.
+- Datos nuevos: `p.autoPx` (true en proyectos nuevos; sin él, apagado en pistas), y en los clips `pxMove`, `pxAmt`, `pxZ`, `pxOff` y `pxCut` (los trozos de un fondo cortado siguen el mismo recorrido).
+- Agrupar y desagrupar conservan ahora posición, tamaño, giro, opacidad, mezcla, aspecto y movimiento.
+- La lista completa de defectos encontrados, arreglados y pendientes está en `docs/AUDITORIA-UX.md`.
+- Probado con Playwright: importación real por el selector de archivos, 34.560 posiciones sin huecos (3 proporciones, 3 intensidades, 8 movimientos), diferencia entre el dibujo agrupado y sin agrupar por debajo de 0,1 sobre 255, exportación real a GIF con movimiento, PSD, cortes, arrastre entre pistas, deshacer, curso, recorrido y teléfono.
+- Sin probar: vídeos reales dentro de una escena con parallax y exportación a MP4 (el navegador de pruebas no lleva H.264).

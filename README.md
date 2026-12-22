@@ -567,7 +567,7 @@ Las tipografías incluidas tienen licencia SIL Open Font License (OFL).
 
 ## Fotogramas clave avanzados (0.18)
 
-- En la fila **Fotogramas clave** de la línea de tiempo, el botón **Avanzada** despliega una fila por propiedad, como en After Effects: Posición X, Posición Y, Escala, Giro y Opacidad siempre, y las demás (giro 3D, estirar, recorte) cuando ya se animan. **Simple** vuelve a la fila única. La vista se recuerda.
+- En la fila **Fotogramas clave** de la línea de tiempo, el botón **Detalle** despliega una fila por propiedad, como en After Effects: Posición X, Posición Y, Escala, Giro y Opacidad siempre, y las demás (giro 3D, estirar, recorte) cuando ya se animan. **Simple** vuelve a la fila única. La vista se recuerda.
 - Cada rombo de una fila pertenece a esa propiedad: **arrástralo** para cambiar su instante sin mover las demás (si el fotograma llevaba más propiedades, se separa en uno nuevo; si ya hay uno en ese instante, se une a él). **Doble pulsación** en una fila crea un fotograma solo de esa propiedad. **Clic derecho** en un rombo: ir a él, suave o lineal, «Eliminar solo …» (esa propiedad) o eliminar el fotograma entero. Pulsar el nombre de una fila la elige para el editor de curvas.
 - Una pulsación sencilla en una fila vacía no mueve el cabezal (usa la regla o pulsa un rombo).
 
@@ -594,6 +594,23 @@ Primer paso del modo **Libre** (ver `docs/PLAN-LINEA-LIBRE.md`). **Aún no se ve
 - Cada proyecto tiene un tipo de línea de tiempo (`tl`): `classic` (la de siempre, sin cambios, también para todos los proyectos que ya existen) o `free`.
 - En `free`, las capas agrupadas, las imágenes y vídeos y los textos comparten un único índice de pista y se dibujan **de abajo arriba, mezclados** (en el modo clásico, los textos siempre quedan encima de las superposiciones). Una pista oculta no se dibuja; los subtítulos van siempre encima de todo. Esto vale también para la exportación.
 - Un proyecto libre lleva un único plano base oculto cuya duración se ajusta al final del último clip, para que la duración total y el audio sigan funcionando.
+
+## Parallax automático, como en CapCut (0.32)
+
+En la línea de tiempo **por pistas** (la recomendada al crear un proyecto) no hace falta agrupar nada:
+
+1. Pulsa **Añadir imágenes o vídeos** y elige **a la vez** todas las capas de la escena.
+2. Se colocan solas, una por pista: la imagen entera en **V1** (lo más lejano) y los recortes con transparencia encima.
+3. Pulsa reproducir: la escena ya se mueve, y lo cercano se desplaza más que lo lejano.
+
+- **Escena** = los clips que se ven a la vez. En el panel **Clips** eliges su movimiento (Auto, Acercar, Alejar, Izquierda, Derecha, Subir, Bajar o Quieta) y su intensidad.
+- **La pista es la profundidad**: arrastra un clip a otra pista para acercarlo o alejarlo. También se cambia a mano en sus propiedades → **Movimiento**, donde está además **Dejar este clip quieto** (logos, marcos).
+- Cada clip lleva una etiqueta: Lejos, Medio o Cerca.
+- Si subes varias imágenes **enteras**, cada una es una escena, una detrás de otra, con movimientos distintos.
+- El orden sale de la transparencia y del nombre del archivo (cielo, montaña, héroe, hierba…). El programa no reconoce lo que hay dibujado: si algo queda mal colocado, arrástralo a otra pista.
+- Los textos y subtítulos no se mueven con la escena. Una imagen sola tampoco, salvo que elijas un movimiento.
+- Se apaga con el botón de la barra de la línea de tiempo o en el panel Clips. En los proyectos creados antes de la 0.32 viene apagado, para que no cambien solos.
+- Los **grupos** (Ctrl+G) siguen ahí para mover varias capas como un clip o darles una cámara hecha a mano.
 
 ## Línea de tiempo por pistas (0.24, fase H2)
 

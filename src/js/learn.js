@@ -5,11 +5,16 @@
   const MC = window.MC, h = MC.h;
 
   /* ---------- contenido del curso ---------- */
-  const sumLayers = (p) => p.shots.reduce((n, s) => n + s.layers.length, 0);
+  const free0 = (p) => p.tl === 'free';
+  const sumLayers = (p) => p.shots.reduce((n, s) => n + s.layers.length, 0) + (free0(p) ? p.overlays.length : 0);
+  /* «planos» del reto: por pistas, cada escena (clips que se ven a la vez) cuenta como uno */
+  const shotsN = (p) => (free0(p) ? MC.apx.scenes(p).length : p.shots.length);
+  const durs = (p) => (free0(p) ? p.overlays.map((o) => o.dur) : p.shots.map((s) => s.duration)).join(',');
   const sumKf = (p) => p.shots.reduce((n, s) => n + s.layers.reduce((m, l) => m + (l.kf || []).length, 0), 0) + (p.overlays || []).reduce((n, o) => n + (o.kf || []).length, 0) + (p.texts || []).reduce((n, o) => n + (o.kf || []).length, 0);
   const total = (p) => p.shots.reduce((n, s) => n + (s.duration || 0), 0);
-  const zs = (p) => p.shots.flatMap((s) => s.layers.map((l) => l.z)).join(',');
-  const cams = (p) => p.shots.map((s) => (s.camera && s.camera.preset) || 'none').join(',');
+  const zs = (p) => (free0(p) ? p.overlays.map((o) => o.track + ':' + o.pxZ) : p.shots.flatMap((s) => s.layers.map((l) => l.z))).join(',');
+  const cams = (p) => (free0(p) ? p.overlays.map((o) => o.pxMove || 'auto') : p.shots.map((s) => (s.camera && s.camera.preset) || 'none')).join(',');
+  const poss = (p) => (free0(p) ? p.overlays : p.shots.flatMap((s) => s.layers)).map((l) => (l.x || 0) + ',' + (l.y || 0) + ',' + (l.scale || 1)).join(';');
   const subY = (p) => (p.subs || []).map((q) => (q.style && q.style.y != null ? q.style.y : 'x')).join(',');
 
   const fxN = (p) => p.shots.reduce((n, s2) => n + (s2.fx || []).length, 0);
@@ -26,19 +31,19 @@
   const COURSE = [
     { id: 'm1', title: 'Tu primer vídeo', intro: 'De tus ilustraciones a un vídeo que se mueve: importar, dar profundidad, mover la cámara, montar planos, poner texto y exportar.',
       lessons: [
-        { id: 'm1l1', title: 'Importa tu arte', why: 'Todo empieza con tus imágenes. Cada archivo es una capa; un plano agrupa las capas que se ven a la vez.', steps: [
+        { id: 'm1l1', title: 'Importa tu arte', why: 'Todo empieza con tus imágenes. Cada archivo es una capa: cielo, personaje, primer plano… Sube juntas las de una misma escena.', steps: [
           { text: 'Importa al menos una imagen tuya con el botón «Importar» del panel de capas, o arrastrándola al visor.', where: '.p-layers .ph .btn', check: (c) => sumLayers(c.p) >= 1 },
-          { text: 'Haz clic en una capa de la lista para seleccionarla. Verás sus propiedades a la derecha.', where: '.p-layers .pbody', check: (c) => c.st.li >= 0 },
-          { text: 'Arrastra la capa dentro del visor para moverla. Con la rueda del ratón se escala.', where: '.stage', init: (c) => { c.mem.pos = c.p.shots.flatMap((s) => s.layers.map((l) => (l.x || 0) + ',' + (l.y || 0) + ',' + (l.scale || 1))).join(';'); }, check: (c) => c.p.shots.flatMap((s) => s.layers.map((l) => (l.x || 0) + ',' + (l.y || 0) + ',' + (l.scale || 1))).join(';') !== c.mem.pos },
+          { text: 'Haz clic en una capa de la lista para seleccionarla. Verás sus propiedades a la derecha.', where: '.p-layers .pbody', check: (c) => c.st.li >= 0 || !!c.st.ov },
+          { text: 'Arrastra la capa dentro del visor para moverla. Con la rueda del ratón se escala.', where: '.stage', init: (c) => { c.mem.pos = poss(c.p); }, check: (c) => poss(c.p) !== c.mem.pos },
         ] },
         { id: 'm1l2', title: 'Profundidad y cámara', why: 'El parallax nace de dos ideas: cada capa está a una profundidad y la cámara se mueve. Las capas cercanas se desplazan más que las lejanas.', steps: [
-          { text: 'Con una capa seleccionada, cambia su profundidad (z) en el panel de propiedades de la capa.', where: '.sec[data-id="capa"]', init: (c) => { c.mem.z = zs(c.p); }, check: (c) => zs(c.p) !== c.mem.z },
-          { text: 'Abre la pestaña «Cámara» del panel izquierdo y elige un movimiento (por ejemplo, un acercamiento lento).', where: '.leftpanel', init: (c) => { c.mem.cam = cams(c.p); }, check: (c) => cams(c.p) !== c.mem.cam },
+          { text: 'Cambia la profundidad de una capa: por pistas, arrastra su clip a otra pista; por planos, usa la profundidad (z) de sus propiedades.', where: '.p-props', init: (c) => { c.mem.z = zs(c.p); }, check: (c) => zs(c.p) !== c.mem.z },
+          { text: 'Elige un movimiento, por ejemplo «Acercar»: por pistas, en el panel «Clips»; por planos, en la pestaña «Cámara».', where: '.leftpanel', init: (c) => { c.mem.cam = cams(c.p); }, check: (c) => cams(c.p) !== c.mem.cam },
           { text: 'Pulsa reproducir (o la barra espaciadora) y mira cómo se mueve. Si ves huecos, activa «Huecos» en el visor.', where: '.play', check: (c) => c.ev.played > 0 },
         ] },
         { id: 'm1l3', title: 'Monta varios planos', why: 'Un vídeo son varios planos seguidos. La duración de cada uno marca el ritmo.', steps: [
-          { text: 'Añade un segundo plano (botón «Planos desde imágenes» o importando otra imagen como plano nuevo).', where: '.p-timeline .tl-head', check: (c) => c.p.shots.length >= 2 },
-          { text: 'Estira el final de un plano en la línea de tiempo (o cambia su duración en sus propiedades) para cambiar el ritmo.', where: '.p-timeline', init: (c) => { c.mem.d = c.p.shots.map((s) => s.duration).join(','); }, check: (c) => c.p.shots.map((s) => s.duration).join(',') !== c.mem.d },
+          { text: 'Añade un segundo plano: por pistas, importa otra imagen de fondo con el cabezal al final; por planos, usa el botón «Planos desde imágenes».', where: '.leftpanel .btn-p', check: (c) => shotsN(c.p) >= 2 },
+          { text: 'Estira el final de un clip en la línea de tiempo (o cambia su duración en sus propiedades) para cambiar el ritmo.', where: '.p-timeline', init: (c) => { c.mem.d = durs(c.p); }, check: (c) => durs(c.p) !== c.mem.d },
         ] },
         { id: 'm1l4', title: 'Texto y bocadillos', why: 'El texto cuenta lo que la imagen no dice. Cada texto aparece en un momento y dura lo que tú decidas.', steps: [
           { text: 'Coloca el cabezal donde quieras que entre el texto y añade un texto o un bocadillo desde el panel «Efectos y audio» → Texto.', where: '.leftpanel', init: (c) => { c.mem.n = c.p.texts.length; }, check: (c) => c.p.texts.length > c.mem.n },
@@ -47,13 +52,13 @@
         { id: 'm1l5', title: 'Exporta tu vídeo', why: 'Exportar convierte tu proyecto en un archivo que puedes subir. Elige la plataforma y el programa ajusta formato y calidad.', steps: [
           { text: 'Abre la pestaña «Exportar» (arriba). Es un espacio propio: puedes seguir editando mientras exporta.', where: '.s-tabs button:last-child', check: (c) => c.st.ws === 'exportar' },
         ] },
-      ], challenge: { title: 'Reto: tu primer minuto', text: 'Consigue un vídeo de al menos 8 segundos con 3 planos y algún texto.', check: (c) => c.p.shots.length >= 3 && total(c.p) >= 8 && c.p.texts.length >= 1 } },
+      ], challenge: { title: 'Reto: tu primer minuto', text: 'Consigue un vídeo de al menos 8 segundos con 3 planos y algún texto.', check: (c) => shotsN(c.p) >= 3 && total(c.p) >= 8 && c.p.texts.length >= 1 } },
     { id: 'm2', title: 'Dar vida y pulir', intro: 'Animación con fotogramas clave, alineación precisa y subtítulos que no tapa la interfaz de la red social.',
       lessons: [
         { id: 'm2l1', title: 'Fotogramas clave', why: 'Un fotograma clave guarda un valor en un instante; entre dos fotogramas el programa mueve la propiedad solo.', steps: [
           { text: 'Selecciona una capa y mueve el cabezal a un instante distinto del inicio.', where: '.tl-ruler', check: (c) => c.st.li >= 0 && c.st.time > 0.2 },
           { text: 'Pulsa «Grabar fotogramas» en el visor y arrastra la capa a otro sitio: se crean fotogramas solos. (También sirve el rombo de la barra de la línea de tiempo.)', where: '.recbtn', init: (c) => { c.mem.k = sumKf(c.p); }, check: (c) => sumKf(c.p) > c.mem.k },
-          { text: 'En la fila «Fotogramas clave» de la línea de tiempo pulsa «Avanzada» para ver una fila por propiedad.', where: '.kfadv', check: (c) => c.st.kfAdv },
+          { text: 'En la fila «Fotogramas clave» de la línea de tiempo pulsa «Detalle» para ver una fila por propiedad.', where: '.kfadv', check: (c) => c.st.kfAdv },
         ] },
         { id: 'm2l2', title: 'Alinear con precisión', why: 'Lo bien alineado se ve profesional. El imán del visor y los botones de alinear te ahorran ojear.', steps: [
           { text: 'Arrastra una capa o texto por el visor cerca del centro: se pega solo y aparece una línea guía rosa. (Alt desactiva el imán.)', where: '.stage', check: (c) => c.ev.snap > 0 },
@@ -120,30 +125,30 @@
           { text: 'En la tarjeta «Mi guía de estilo» de la pantalla de inicio (o en su editor) pulsa «Copiar para una IA»: así cualquier chat sabe cómo trabajas.', where: '.s-top', check: (c) => c.ev.copyai > 0 },
         ] },
       ], challenge: { title: 'Reto: tu sello personal', text: 'Guarda tu estilo y escribe tu guía de estilo.', check: () => MC.myStyle.savedAt() > 0 && MC.styleGuide.savedAt() > 0 } },
-    { id: 'm7', title: 'Línea de tiempo por pistas', intro: 'Para editar como en Premiere o CapCut: pistas V que se mezclan, capas agrupadas con parallax, capas de ajuste y transiciones por clip. Necesitas un proyecto creado con la línea de tiempo «Por pistas».',
+    { id: 'm7', title: 'Línea de tiempo por pistas', intro: 'Para editar como en CapCut: subes tus capas, se apilan en pistas y el parallax se hace solo. Además, capas de ajuste y transiciones por clip. Necesitas un proyecto creado con la línea de tiempo «Por pistas».',
       lessons: [
         { id: 'm7l1', title: 'Pistas y clips', why: 'En una línea de tiempo por pistas todo son clips colocados en pistas V1, V2, V3… Lo que está en una pista más alta tapa a lo de abajo, y las imágenes, vídeos y textos se mezclan libremente.', steps: [
           { text: 'Abre «Proyecto nuevo», elige en «Línea de tiempo» la opción «Por pistas» y crea el proyecto. (Este panel te sigue mientras vuelves al inicio.)', where: '.s-top', check: (c) => isFree(c) },
-          { text: 'Pulsa el nombre de una pista (por ejemplo V1) para elegirla y añade una imagen con su botón «+».', where: '.tl-labels', init: (c) => { c.mem.n = c.p ? c.p.overlays.length : 0; }, check: (c) => isFree(c) && c.p.overlays.length > c.mem.n },
-          { text: 'Añade un texto en OTRA pista con el botón «T» de esa pista: texto e imagen se mezclan en la misma línea de tiempo.', where: '.tl-labels', init: (c) => { c.mem.n = c.p ? c.p.texts.filter((q) => q.kind !== 'sub').length : 0; }, check: (c) => isFree(c) && c.p.texts.filter((q) => q.kind !== 'sub').length > c.mem.n },
+          { text: 'Pulsa el nombre de una pista (por ejemplo V1) para elegirla y añade una imagen con su botón «+» → «Imagen o vídeo».', where: '.tl-labels', init: (c) => { c.mem.n = c.p ? c.p.overlays.length : 0; }, check: (c) => isFree(c) && c.p.overlays.length > c.mem.n },
+          { text: 'Añade un texto en OTRA pista con el botón «+» de esa pista → «Texto»: texto e imagen se mezclan en la misma línea de tiempo.', where: '.tl-labels', init: (c) => { c.mem.n = c.p ? c.p.texts.filter((q) => q.kind !== 'sub').length : 0; }, check: (c) => isFree(c) && c.p.texts.filter((q) => q.kind !== 'sub').length > c.mem.n },
           { text: 'Arrastra uno de los clips a otra pista para cambiar qué tapa a qué.', where: '.tl-track', init: (c) => { c.mem.s = c.p ? trackSig(c.p) : ''; }, check: (c) => isFree(c) && trackSig(c.p) !== c.mem.s },
         ] },
-        { id: 'm7l2', title: 'Capas agrupadas', why: 'Una capa agrupada reúne varias capas con profundidad: es donde se aplica el parallax. Se mueve y se mezcla en las pistas como cualquier clip.', steps: [
-          { text: 'Elige dos o más imágenes (clic y Ctrl o Mayús + clic) y pulsa «Agrupar clips» en la barra de la línea de tiempo (o Ctrl+G).', where: '[data-tb="group"]', init: (c) => { c.mem.n = c.p ? c.p.xshots.length : 0; }, check: (c) => isFree(c) && c.p.xshots.length > c.mem.n },
-          { text: 'Despliega la capa agrupada con la flecha ▸ de su clip para ver sus capas en la propia pista.', where: '.clip.xs', check: () => !!document.querySelector('.clip.xl') },
-          { text: 'En el panel Capas, cambia el orden de una capa (por ejemplo, «Al frente de todo»): la de delante tapa a las demás.', where: '.p-layers', init: (c) => { c.mem.l = c.p ? layerSig(c.p) : ''; }, check: (c) => isFree(c) && layerSig(c.p) !== c.mem.l },
-          { text: 'Con la capa agrupada elegida pulsa «Desagrupar» (o Ctrl+Mayús+G) para volver a tener clips sueltos.', where: '[data-tb="ungroup"]', init: (c) => { c.mem.n = c.p ? c.p.xshots.length : 0; }, check: (c) => isFree(c) && c.p.xshots.length < c.mem.n },
+        { id: 'm7l2', title: 'Parallax automático', why: 'Los clips que se ven a la vez forman una escena y se mueven solos. La pista decide la profundidad: V1 es lo más lejano y cada pista de encima, más cerca.', steps: [
+          { text: 'Con «Añadir imágenes o vídeos» sube a la vez dos o más capas de una escena: un fondo entero y recortes con transparencia (PNG).', where: '.leftpanel .btn-p', check: (c) => isFree(c) && MC.apx.scenes(c.p).some((b) => { const s = MC.apx.scene(c.p, b); return s.moving && s.tracks.length > 1; }) },
+          { text: 'Pulsa reproducir y fíjate: lo cercano se desplaza más que lo lejano.', where: '.play', check: (c) => c.ev.played > 0 },
+          { text: 'Cambia el movimiento de la escena en el panel «Clips», por ejemplo a «Acercar».', open: ['montaje', 'planos'], where: '.leftpanel [data-px]', init: (c) => { c.mem.m = c.p ? cams(c.p) : ''; }, check: (c) => isFree(c) && cams(c.p) !== c.mem.m },
+          { text: 'Acerca o aleja una capa: arrastra su clip a otra pista o usa «Profundidad» en la pestaña «Movimiento» de sus propiedades.', where: '.tl-track', init: (c) => { c.mem.z = c.p ? zs(c.p) : ''; }, check: (c) => isFree(c) && zs(c.p) !== c.mem.z },
         ] },
         { id: 'm7l3', title: 'Ajustes, efectos y transiciones por clip', why: 'Una capa de ajuste aplica sus efectos a todo lo que hay debajo. Los clips también pueden entrar y salir con una transición.', steps: [
-          { text: 'Crea una capa de ajuste con el botón de reglas de una pista que esté por encima de tus clips.', where: '.tl-labels', check: (c) => isFree(c) && c.p.xshots.some((x) => x.adj) },
+          { text: 'Crea una capa de ajuste con el botón «+» de una pista que esté por encima de tus clips → «Capa de ajuste».', where: '.tl-labels', check: (c) => isFree(c) && c.p.xshots.some((x) => x.adj) },
           { text: 'En la pestaña Efectos (se abre sola) añade un efecto de estilo, como Duotono o Pixelado, a la capa de ajuste.', where: '.leftpanel', check: (c) => isFree(c) && c.p.xshots.some((x) => x.adj && (x.fx || []).length > 0) },
           { text: 'Elige un clip suelto, abre la pestaña Transiciones (Efectos y audio) y dale una transición de entrada o de salida.', open: ['creativo', 'transiciones'], where: '.leftpanel', init: (c) => { c.mem.t = c.p ? tinAny(c.p) : false; }, check: (c) => isFree(c) && tinAny(c.p) && !c.mem.t },
         ] },
-      ], challenge: { title: 'Reto: una composición por pistas', text: 'En un proyecto por pistas, ten al menos 4 clips (con una capa agrupada) y una capa de ajuste con un efecto.', check: (c) => isFree(c) && clipsN(c.p) >= 4 && c.p.xshots.some((x) => !x.adj) && c.p.xshots.some((x) => x.adj && (x.fx || []).length > 0) } },
+      ], challenge: { title: 'Reto: una composición por pistas', text: 'En un proyecto por pistas, ten al menos 4 clips, una escena con parallax y una capa de ajuste con un efecto.', check: (c) => isFree(c) && clipsN(c.p) >= 4 && MC.apx.scenes(c.p).some((b) => MC.apx.scene(c.p, b).moving) && c.p.xshots.some((x) => x.adj && (x.fx || []).length > 0) } },
   ];
 
   const GLOSSARY = [
-    ['Capa', 'Una imagen del proyecto. Varias capas forman un plano.'], ['Capa agrupada', 'En la línea de tiempo por pistas, un clip que reúne varias capas con profundidad (parallax).'], ['Plano', 'Un tramo del vídeo con su propia cámara. Los planos se suceden en la línea de tiempo.'],
+    ['Capa', 'Una imagen del proyecto. Varias capas forman un plano.'], ['Capa agrupada', 'En la línea de tiempo por pistas, un clip que reúne varias capas y se mueve como uno solo. Para el parallax no hace falta.'], ['Escena', 'En la línea de tiempo por pistas, los clips que se ven a la vez. Se mueven juntos con el parallax automático.'], ['Plano', 'Un tramo del vídeo con su propia cámara. Los planos se suceden en la línea de tiempo.'],
     ['Parallax', 'Efecto de profundidad: lo cercano se mueve más que lo lejano cuando se mueve la cámara.'], ['Profundidad (z)', 'Qué tan cerca o lejos está una capa. Define cuánto se mueve en el parallax.'],
     ['Cámara', 'Encuadre y movimiento del plano: acercar, alejar, desplazar.'], ['Cabezal', 'La barra vertical de la línea de tiempo que marca el instante que ves.'],
     ['Línea de tiempo', 'Dónde se colocan en el tiempo los planos, textos, subtítulos, efectos y sonidos.'], ['Fotograma clave', 'Un valor guardado en un instante. Entre dos fotogramas, la propiedad cambia sola.'],

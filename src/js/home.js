@@ -73,7 +73,7 @@
       MC.clear(root);
       MC.put(root, h('span', { class: 'eyebrow' }, t('Modo de trabajo', 'Work mode')),
         h('div', { class: 'modes' },
-          h('button', { class: 'mode', type: 'button', 'aria-pressed': String(st.mode === 'free'), onClick: () => { st.mode = 'free'; draw(); onChange && onChange(); } }, h('b', null, t('Libre', 'Free')), h('span', null, t('Plano a plano, con capas y cámara propia', 'Shot by shot, with layers and their own camera'))),
+          h('button', { class: 'mode', type: 'button', 'aria-pressed': String(st.mode === 'free'), onClick: () => { st.mode = 'free'; draw(); onChange && onChange(); } }, h('b', null, t('Libre', 'Free')), h('span', null, t('Montas la escena con tus ilustraciones', 'Build the scene from your artwork'))),
           h('button', { class: 'mode', type: 'button', 'aria-pressed': String(st.mode === 'page'), onClick: () => { st.mode = 'page'; draw(); onChange && onChange(); } }, h('b', null, t('Página completa', 'Full page')), h('span', null, t('La cámara recorre las viñetas de cada página', 'The camera walks through each page’s panels'))),
           h('button', { class: 'mode', type: 'button', 'aria-pressed': String(st.mode === 'webtoon'), onClick: () => { st.mode = 'webtoon'; draw(); onChange && onChange(); } }, h('b', null, 'Webtoon'), h('span', null, t('Scroll vertical con pausas y zooms', 'Vertical scroll with pauses and zooms')))),
         st.mode === 'page' ? h('div', { class: 'field' }, h('span', { class: 'cap' }, t('Orden de lectura', 'Reading order')),
@@ -84,17 +84,17 @@
   };
 
   MC.newProjectDialog = (mode) => {
-    const st = { name: '', ratio: mode === 'free' || !mode ? '9:16' : '9:16', res: '1080p', zoom: 1.5, mode: mode || 'free', dir: 'ltr' };
+    const st = { name: '', ratio: mode === 'free' || !mode ? '9:16' : '9:16', res: '1080p', zoom: 1.5, mode: mode || 'free', dir: 'ltr', tl: 'free' };
     const nameId = 'np-' + MC.uid();
     /* tipo de línea de tiempo (solo en el modo Libre): por planos (la de siempre) o por pistas (como Premiere o CapCut) */
     const tlHost = h('div', { class: 'field' });
     const drawTl = () => {
-      MC.clear(tlHost); if (st.mode !== 'free') { st.tl = 'classic'; return; }
-      const opt = (v, es, en, ds, de) => h('button', { class: 'mode', type: 'button', 'aria-pressed': String((st.tl || 'classic') === v), onClick: () => { st.tl = v; drawTl(); } }, h('b', null, t(es, en)), h('span', null, t(ds, de)));
+      MC.clear(tlHost); if (st.mode !== 'free') return;
+      const opt = (v, es, en, ds, de) => h('button', { class: 'mode', type: 'button', 'aria-pressed': String(st.tl === v), onClick: () => { st.tl = v; drawTl(); } }, h('b', null, t(es, en)), h('span', null, t(ds, de)));
       MC.put(tlHost, h('span', { class: 'eyebrow' }, t('Línea de tiempo', 'Timeline')), h('div', { class: 'modes' },
-        opt('classic', 'Por planos', 'By shots', 'La de siempre: planos seguidos, con sus capas y su cámara. Más sencilla.', 'The usual one: shots in a row, with their layers and camera. Simpler.'),
-        opt('free', 'Por pistas', 'By tracks', 'Como Premiere o CapCut: imágenes, vídeos, texto y capas agrupadas se mezclan en pistas.', 'Like Premiere or CapCut: images, videos, text and grouped layers mix on tracks.')),
-        h('span', { class: 'cap' }, t('Se elige al empezar el proyecto.', 'Chosen when the project starts.')));
+        opt('free', 'Por pistas · recomendada', 'By tracks · recommended', 'Como CapCut: subes tus capas, se apilan en pistas y el parallax se hace solo.', 'Like CapCut: upload your layers, they stack on tracks and the parallax makes itself.'),
+        opt('classic', 'Por planos', 'By shots', 'Planos seguidos, cada uno con sus capas y su cámara a mano.', 'Shots in a row, each with its layers and a camera you set by hand.')),
+        h('span', { class: 'cap' }, t('Se elige ahora y no se puede cambiar después.', 'Choose it now: it cannot be changed later.')));
     };
     drawTl();
     const body = h('div', { style: { display: 'grid', gap: '16px' } },
@@ -105,7 +105,7 @@
       h('button', { class: 'btn btn-p', type: 'button', onClick: async () => {
         const p = MC.newProject({ name: st.name.trim() || t('Proyecto sin título', 'Untitled project'), ratio: st.ratio, res: st.res, zoom: st.zoom, tl: st.mode === 'free' ? st.tl : 'classic' });
         p.mode = st.mode; p.dir = st.dir;
-        if (p.tl === 'free') { p.otracks = [1, 2, 3].map((n) => Object.assign(MC.newOtrack(n), { name: 'V' + n })); MC.syncFree(p); }
+        if (p.tl === 'free') { p.otracks = MC.freeTrackSet(3); MC.syncFree(p); }
         const style = MC.myStyle.get(); if (style) MC.applyStyle(p, style);
         await MC.db.put('projects', p);
         close();
